@@ -215,20 +215,7 @@ class BarcodeScannerView @JvmOverloads constructor(
         activeDecoder = resolvedDecoder
         ownsDecoder = decoder == null
 
-        val autoZoomController = AutoZoomController(
-            enabled = config.autoZoomEnabled,
-            maxAutoZoomRatio = config.maxAutoZoomRatio,
-        )
-        cameraController.attachAutoZoomController(autoZoomController)
-
-        if (config.autoZoomEnabled) {
-            resolvedDecoder.setZoomSuggestionListener(config.maxAutoZoomRatio) { suggestedRatio ->
-                post { cameraController.applyEngineZoomSuggestion(suggestedRatio) }
-            }
-        } else {
-            resolvedDecoder.setZoomSuggestionListener(listener = null)
-        }
-
+        val autoZoomController = configureAutoZoom(config, resolvedDecoder)
         val analyzer = BarcodeFrameAnalyzer(
             config = config,
             decoder = resolvedDecoder,
@@ -237,15 +224,43 @@ class BarcodeScannerView @JvmOverloads constructor(
         )
         activeAnalyzer = analyzer
         attachLifecycleObserver(lifecycleOwner)
+        launchCameraBind(lifecycleOwner, analyzer, resolvedDecoder.name, config)
+    }
 
+    private fun configureAutoZoom(
+        config: ScanConfig,
+        decoder: BarcodeDecoder,
+    ): AutoZoomController {
+        val autoZoomController = AutoZoomController(
+            enabled = config.autoZoomEnabled,
+            maxAutoZoomRatio = config.maxAutoZoomRatio,
+        )
+        cameraController.attachAutoZoomController(autoZoomController)
+        if (config.autoZoomEnabled) {
+            decoder.setZoomSuggestionListener(config.maxAutoZoomRatio) { suggestedRatio ->
+                post { cameraController.applyEngineZoomSuggestion(suggestedRatio) }
+            }
+        } else {
+            decoder.setZoomSuggestionListener(listener = null)
+        }
+        return autoZoomController
+    }
+
+    private fun launchCameraBind(
+        lifecycleOwner: LifecycleOwner,
+        analyzer: BarcodeFrameAnalyzer,
+        engineName: String,
+        config: ScanConfig,
+    ) {
         lifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
-            val result = cameraController.bind(
+            val request = CameraSessionController.BindRequest(
                 lifecycleOwner = lifecycleOwner,
                 surfaceProvider = previewView.surfaceProvider,
                 analyzer = analyzer,
-                engineName = resolvedDecoder.name,
+                engineName = engineName,
                 resolutionMode = config.resolutionMode,
             )
+            val result = cameraController.bind(request)
             if (result.isFailure) {
                 val detail = result.exceptionOrNull()?.message ?: "相机启动失败"
                 Log.e(TAG, "绑定扫码相机失败: $detail", result.exceptionOrNull())
@@ -400,10 +415,12 @@ class BarcodeScannerView @JvmOverloads constructor(
         }
         return PreviewCoordinateMapper.mapFrameToTracked(
             frameResult = frameResult,
-            viewWidth = viewWidth,
-            viewHeight = viewHeight,
-            scaleMode = PreviewCoordinateMapper.ScaleMode.FILL_CENTER,
-            minMarkerDistancePx = resources.displayMetrics.density * MIN_MARKER_GAP_DP,
+            viewport = PreviewCoordinateMapper.TrackingViewport(
+                viewWidth = viewWidth,
+                viewHeight = viewHeight,
+                scaleMode = PreviewCoordinateMapper.ScaleMode.FILL_CENTER,
+                minMarkerDistancePx = resources.displayMetrics.density * MIN_MARKER_GAP_DP,
+            ),
             isAlreadyScannedProvider = isAlreadyScanned,
         )
     }

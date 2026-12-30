@@ -17,8 +17,8 @@ data class BarcodeOptions(
     val format: BarcodeFormat = BarcodeFormat.CODE_128,
     val widthPx: Int = DEFAULT_WIDTH_PX,
     val heightPx: Int = DEFAULT_HEIGHT_PX,
-    @ColorInt val foregroundColor: Int = Color.BLACK,
-    @ColorInt val backgroundColor: Int = Color.WHITE,
+    @param:ColorInt val foregroundColor: Int = Color.BLACK,
+    @param:ColorInt val backgroundColor: Int = Color.WHITE,
 ) {
     companion object {
         const val DEFAULT_WIDTH_PX: Int = 600

@@ -68,26 +68,31 @@ object PreviewCoordinateMapper {
         )
     }
 
+    /** 多码映射所需的视图视口与标点防重叠参数 */
+    data class TrackingViewport(
+        val viewWidth: Float,
+        val viewHeight: Float,
+        val scaleMode: ScaleMode = ScaleMode.FILL_CENTER,
+        val minMarkerDistancePx: Float = DEFAULT_MIN_MARKER_DISTANCE_PX,
+    )
+
     /**
      * 将单帧多码结果全部映射为屏幕像素坐标下的 [TrackedBarcode] 列表，并自动解决邻近标点重叠
      */
     fun mapFrameToTracked(
         frameResult: BarcodeFrameResult,
-        viewWidth: Float,
-        viewHeight: Float,
-        scaleMode: ScaleMode = ScaleMode.FILL_CENTER,
-        minMarkerDistancePx: Float = DEFAULT_MIN_MARKER_DISTANCE_PX,
+        viewport: TrackingViewport,
         isAlreadyScannedProvider: (BarcodeData) -> Boolean = { data -> false },
     ): List<TrackedBarcode> {
-        if (frameResult.barcodes.isEmpty() || viewWidth <= 0f || viewHeight <= 0f) {
+        if (frameResult.barcodes.isEmpty() || viewport.viewWidth <= 0f || viewport.viewHeight <= 0f) {
             return emptyList()
         }
         val metrics = ViewportMetrics(
             frameWidth = frameResult.frameWidth,
             frameHeight = frameResult.frameHeight,
-            viewWidth = viewWidth,
-            viewHeight = viewHeight,
-            scaleMode = scaleMode,
+            viewWidth = viewport.viewWidth,
+            viewHeight = viewport.viewHeight,
+            scaleMode = viewport.scaleMode,
         )
         val mapped = frameResult.barcodes.mapIndexed { index, barcode ->
             mapSingleBarcode(
@@ -99,9 +104,9 @@ object PreviewCoordinateMapper {
         }
         return resolveOverlappingMarkers(
             items = mapped,
-            minDistancePx = minMarkerDistancePx,
-            viewWidth = viewWidth,
-            viewHeight = viewHeight,
+            minDistancePx = viewport.minMarkerDistancePx,
+            viewWidth = viewport.viewWidth,
+            viewHeight = viewport.viewHeight,
         )
     }
 

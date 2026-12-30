@@ -73,69 +73,104 @@ fun MultiBarcodeMarkerOverlay(
             .fillMaxSize()
             .background(Color(0x8C000000)),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val baseRadius = 20.dp.toPx()
-            val pulseRadius = baseRadius * (1f + 0.48f * pulse)
-            for (barcode in barcodes) {
-                drawCircle(
-                    color = markerColor.copy(alpha = (1f - pulse) * 0.55f),
-                    radius = pulseRadius,
-                    center = Offset(barcode.markerX, barcode.markerY),
-                )
-            }
-        }
-
+        MultiBarcodePulseLayer(barcodes = barcodes, markerColor = markerColor, pulse = pulse)
         val markerSizePx = with(density) { 44.dp.toPx() }
         for (barcode in barcodes) {
-            val offsetX = (barcode.markerX - markerSizePx / 2f).roundToInt()
-            val offsetY = (barcode.markerY - markerSizePx / 2f).roundToInt()
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(offsetX, offsetY) }
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(markerColor)
-                    .clickable { onSelect(barcode.data) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawCircle(
-                        color = Color.White,
-                        radius = size.minDimension / 2f - 1.5.dp.toPx(),
-                        style = Stroke(width = 2.5.dp.toPx()),
-                    )
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    val half = 7.dp.toPx()
-                    val arrow = Path().apply {
-                        moveTo(cx - half * 0.7f, cy)
-                        lineTo(cx + half * 0.7f, cy)
-                        moveTo(cx + half * 0.15f, cy - half * 0.6f)
-                        lineTo(cx + half * 0.75f, cy)
-                        lineTo(cx + half * 0.15f, cy + half * 0.6f)
-                    }
-                    drawPath(
-                        path = arrow,
-                        color = Color.White,
-                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                    )
-                }
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 52.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xCC1E293B))
-                .clickable { onRescan() }
-                .padding(horizontal = 24.dp, vertical = 10.dp),
-        ) {
-            BasicText(
-                text = rescanLabel,
-                style = TextStyle(color = Color.White, fontSize = 14.sp),
+            MultiBarcodeMarkerDot(
+                barcode = barcode,
+                markerColor = markerColor,
+                markerSizePx = markerSizePx,
+                onClick = { onSelect(barcode.data) },
             )
         }
+        MultiBarcodeRescanPill(
+            label = rescanLabel,
+            onRescan = onRescan,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 52.dp),
+        )
+    }
+}
+
+@Composable
+private fun MultiBarcodePulseLayer(
+    barcodes: List<TrackedBarcode>,
+    markerColor: Color,
+    pulse: Float,
+) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val baseRadius = 20.dp.toPx()
+        val pulseRadius = baseRadius * (1f + 0.48f * pulse)
+        for (barcode in barcodes) {
+            drawCircle(
+                color = markerColor.copy(alpha = (1f - pulse) * 0.55f),
+                radius = pulseRadius,
+                center = Offset(barcode.markerX, barcode.markerY),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MultiBarcodeMarkerDot(
+    barcode: TrackedBarcode,
+    markerColor: Color,
+    markerSizePx: Float,
+    onClick: () -> Unit,
+) {
+    val offsetX = (barcode.markerX - markerSizePx / 2f).roundToInt()
+    val offsetY = (barcode.markerY - markerSizePx / 2f).roundToInt()
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(offsetX, offsetY) }
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(markerColor)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                color = Color.White,
+                radius = size.minDimension / 2f - 1.5.dp.toPx(),
+                style = Stroke(width = 2.5.dp.toPx()),
+            )
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val half = 7.dp.toPx()
+            val arrow = Path().apply {
+                moveTo(cx - half * 0.7f, cy)
+                lineTo(cx + half * 0.7f, cy)
+                moveTo(cx + half * 0.15f, cy - half * 0.6f)
+                lineTo(cx + half * 0.75f, cy)
+                lineTo(cx + half * 0.15f, cy + half * 0.6f)
+            }
+            drawPath(
+                path = arrow,
+                color = Color.White,
+                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MultiBarcodeRescanPill(
+    label: String,
+    onRescan: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xCC1E293B))
+            .clickable(onClick = onRescan)
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+    ) {
+        BasicText(
+            text = label,
+            style = TextStyle(color = Color.White, fontSize = 14.sp),
+        )
     }
 }

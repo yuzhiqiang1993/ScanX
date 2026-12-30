@@ -15,6 +15,7 @@ import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
+import androidx.core.graphics.withClip
 import androidx.core.view.isVisible
 import com.yzq.scanx.core.model.BarcodeData
 import com.yzq.scanx.core.model.NormalizedRect
@@ -39,6 +40,7 @@ class ScanOverlayView @JvmOverloads constructor(
     private val framingRect = RectF()
     private val maskPath = Path()
     private val cornerPath = Path()
+    private val beamClipPath = Path()
 
     private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -265,12 +267,9 @@ class ScanOverlayView @JvmOverloads constructor(
         val travel = (framingRect.height() - lineHeight - dpToPx(12f)).coerceAtLeast(0f)
         val y = framingRect.top + dpToPx(6f) + travel * scanLineProgress
 
-        val save = canvas.save()
         val clipRadius = dpToPx(style.frameCornerRadiusDp)
-        val clipPath = Path().apply {
-            addRoundRect(framingRect, clipRadius, clipRadius, Path.Direction.CW)
-        }
-        canvas.clipPath(clipPath)
+        beamClipPath.reset()
+        beamClipPath.addRoundRect(framingRect, clipRadius, clipRadius, Path.Direction.CW)
 
         val beamTailTop = (y - tailHeight).coerceAtLeast(framingRect.top)
         val baseColor = style.scanLineColor
@@ -286,17 +285,18 @@ class ScanOverlayView @JvmOverloads constructor(
             floatArrayOf(0f, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawRect(framingRect.left + inset, beamTailTop, framingRect.right - inset, y, scanTailPaint)
-        canvas.drawRoundRect(
-            framingRect.left + inset,
-            y,
-            framingRect.right - inset,
-            y + lineHeight,
-            lineHeight / 2f,
-            lineHeight / 2f,
-            scanLinePaint,
-        )
-        canvas.restoreToCount(save)
+        canvas.withClip(beamClipPath) {
+            drawRect(framingRect.left + inset, beamTailTop, framingRect.right - inset, y, scanTailPaint)
+            drawRoundRect(
+                framingRect.left + inset,
+                y,
+                framingRect.right - inset,
+                y + lineHeight,
+                lineHeight / 2f,
+                lineHeight / 2f,
+                scanLinePaint,
+            )
+        }
     }
 
     private fun drawClassicLine(canvas: Canvas) {

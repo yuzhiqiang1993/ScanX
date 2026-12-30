@@ -8,6 +8,8 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Log
 import androidx.annotation.ColorInt
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
 import com.google.zxing.EncodeHintType
 import com.google.zxing.MultiFormatWriter
 import com.google.zxing.common.BitMatrix
@@ -142,7 +144,7 @@ object QrCodeGenerator {
                 }
             }
         }
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height)
         bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
         return bitmap
     }
@@ -181,9 +183,8 @@ object QrCodeGenerator {
             addRoundRect(logoRect, logoRadius, logoRadius, Path.Direction.CW)
         }
         val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        val saveCount = canvas.save()
-        canvas.clipPath(clipPath)
-        canvas.drawBitmap(logo, Rect(0, 0, logo.width, logo.height), logoRect, bitmapPaint)
-        canvas.restoreToCount(saveCount)
+        canvas.withClip(clipPath) {
+            drawBitmap(logo, Rect(0, 0, logo.width, logo.height), logoRect, bitmapPaint)
+        }
     }
 }

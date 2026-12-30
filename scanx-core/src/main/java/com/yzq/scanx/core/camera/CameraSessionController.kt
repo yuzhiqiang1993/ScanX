@@ -60,49 +60,38 @@ class CameraSessionController(
     private var autoZoomController: AutoZoomController? = null
 
     /**
+     * 相机绑定参数封装，集中描述预览、分析用例与分辨率档位
+     */
+    data class BindRequest(
+        val lifecycleOwner: LifecycleOwner,
+        val surfaceProvider: Preview.SurfaceProvider,
+        val analyzer: ImageAnalysis.Analyzer,
+        val engineName: String,
+        val resolutionMode: AnalysisResolutionMode = AnalysisResolutionMode.BALANCED,
+        val cameraSelector: CameraSelector = CameraSelector.DEFAULT_BACK_CAMERA,
+    )
+
+    /**
      * 绑定 CameraX 预览与帧分析用例到指定生命周期
      */
-    suspend fun bind(
-        lifecycleOwner: LifecycleOwner,
-        surfaceProvider: Preview.SurfaceProvider,
-        analyzer: ImageAnalysis.Analyzer,
-        engineName: String,
-        resolutionMode: AnalysisResolutionMode = AnalysisResolutionMode.BALANCED,
-        cameraSelector: CameraSelector = CameraSelector.DEFAULT_BACK_CAMERA,
-    ): Result<Unit> {
+    suspend fun bind(request: BindRequest): Result<Unit> {
         val provider = awaitCameraProvider().getOrElse { error ->
             return Result.failure(error)
         }
         cameraProvider = provider
         detachObservers()
 
-        val preview = Preview.Builder()
-            .build()
-            .apply {
-                setSurfaceProvider(surfaceProvider)
-            }
-
-        val preferredSize = Size(resolutionMode.preferredWidth, resolutionMode.preferredHeight)
-        val resolutionSelector = ResolutionSelector.Builder()
-            .setResolutionStrategy(
-                ResolutionStrategy(
-                    preferredSize,
-                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
-                )
-            )
-            .build()
-
-        val imageAnalysis = ImageAnalysis.Builder()
-            .setResolutionSelector(resolutionSelector)
-            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .build()
-            .apply {
-                setAnalyzer(analysisExecutor, analyzer)
-            }
+        val preview = buildPreview(request.surfaceProvider)
+        val imageAnalysis = buildImageAnalysis(request.resolutionMode, request.analyzer)
 
         val bindResult = runCatching {
             provider.unbindAll()
-            provider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageAnalysis)
+            provider.bindToLifecycle(
+                request.lifecycleOwner,
+                request.cameraSelector,
+                preview,
+                imageAnalysis,
+            )
         }.onFailure { error ->
             Log.e(TAG, "绑定 CameraX 用例失败", error)
         }
@@ -112,8 +101,38 @@ class CameraSessionController(
         }
 
         boundCamera = camera
-        attachObservers(lifecycleOwner, camera, engineName)
+        attachObservers(request.lifecycleOwner, camera, request.engineName)
         return Result.success(Unit)
+    }
+
+    private fun buildPreview(surfaceProvider: Preview.SurfaceProvider): Preview {
+        return Preview.Builder()
+            .build()
+            .apply {
+                setSurfaceProvider(surfaceProvider)
+            }
+    }
+
+    private fun buildImageAnalysis(
+        resolutionMode: AnalysisResolutionMode,
+        analyzer: ImageAnalysis.Analyzer,
+    ): ImageAnalysis {
+        val preferredSize = Size(resolutionMode.preferredWidth, resolutionMode.preferredHeight)
+        val resolutionSelector = ResolutionSelector.Builder()
+            .setResolutionStrategy(
+                ResolutionStrategy(
+                    preferredSize,
+                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                )
+            )
+            .build()
+        return ImageAnalysis.Builder()
+            .setResolutionSelector(resolutionSelector)
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
+            .apply {
+                setAnalyzer(analysisExecutor, analyzer)
+            }
     }
 
     /** 关联自动变焦控制器，便于用户手动缩放时自动让权以及处理引擎原生的变焦建议 */

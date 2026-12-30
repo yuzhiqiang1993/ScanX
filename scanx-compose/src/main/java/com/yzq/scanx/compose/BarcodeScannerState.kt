@@ -186,23 +186,62 @@ class BarcodeScannerState internal constructor(
         activeDecoder = resolvedDecoder
         ownsDecoder = decoder == null
 
+        val autoZoomController = configureAutoZoom(scope, config, resolvedDecoder)
+        val analyzer = BarcodeFrameAnalyzer(
+            config = config,
+            decoder = resolvedDecoder,
+            callbacks = createAnalyzerCallbacks(scope, config, callbacks),
+            autoZoomController = autoZoomController,
+        )
+        activeAnalyzer = analyzer
+
+        val surfaceProvider = Preview.SurfaceProvider { request ->
+            _surfaceRequest.value = request
+        }
+        val bindRequest = CameraSessionController.BindRequest(
+            lifecycleOwner = lifecycleOwner,
+            surfaceProvider = surfaceProvider,
+            analyzer = analyzer,
+            engineName = resolvedDecoder.name,
+            resolutionMode = config.resolutionMode,
+            cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA,
+        )
+        val result = cameraController.bind(bindRequest)
+        if (result.isFailure) {
+            val detail = result.exceptionOrNull()?.message ?: "相机初始化失败"
+            Log.e(TAG, "Compose 相机绑定失败: $detail", result.exceptionOrNull())
+            callbacks.onError(ScanError.CameraUnavailable(detail))
+        }
+    }
+
+    private fun configureAutoZoom(
+        scope: CoroutineScope,
+        config: ScanConfig,
+        decoder: BarcodeDecoder,
+    ): AutoZoomController {
         val autoZoomController = AutoZoomController(
             enabled = config.autoZoomEnabled,
             maxAutoZoomRatio = config.maxAutoZoomRatio,
         )
         cameraController.attachAutoZoomController(autoZoomController)
-
         if (config.autoZoomEnabled) {
-            resolvedDecoder.setZoomSuggestionListener(config.maxAutoZoomRatio) { suggestedRatio ->
+            decoder.setZoomSuggestionListener(config.maxAutoZoomRatio) { suggestedRatio ->
                 scope.launch(Dispatchers.Main) {
                     cameraController.applyEngineZoomSuggestion(suggestedRatio)
                 }
             }
         } else {
-            resolvedDecoder.setZoomSuggestionListener(listener = null)
+            decoder.setZoomSuggestionListener(listener = null)
         }
+        return autoZoomController
+    }
 
-        val analyzerCallbacks = BarcodeAnalyzerCallbacks(
+    private fun createAnalyzerCallbacks(
+        scope: CoroutineScope,
+        config: ScanConfig,
+        callbacks: SessionCallbacks,
+    ): BarcodeAnalyzerCallbacks {
+        return BarcodeAnalyzerCallbacks(
             roiProvider = { currentRoi },
             onBarcodeDetected = { barcodeData ->
                 scope.launch(Dispatchers.Main) {
@@ -210,8 +249,7 @@ class BarcodeScannerState internal constructor(
                 }
             },
             onFrameTracked = { frameResult, isScannedCheck ->
-                val mapped = mapFrameToViewport(frameResult, isScannedCheck)
-                _trackedBarcodes.value = mapped
+                _trackedBarcodes.value = mapFrameToViewport(frameResult, isScannedCheck)
             },
             onMultiBarcodesDetected = { frameResult ->
                 val mapped = mapFrameToViewport(frameResult) { item -> false }
@@ -235,31 +273,6 @@ class BarcodeScannerState internal constructor(
             },
             currentZoomProvider = { cameraController.getZoomSnapshot() },
         )
-
-        val analyzer = BarcodeFrameAnalyzer(
-            config = config,
-            decoder = resolvedDecoder,
-            callbacks = analyzerCallbacks,
-            autoZoomController = autoZoomController,
-        )
-        activeAnalyzer = analyzer
-
-        val surfaceProvider = Preview.SurfaceProvider { request ->
-            _surfaceRequest.value = request
-        }
-        val result = cameraController.bind(
-            lifecycleOwner = lifecycleOwner,
-            surfaceProvider = surfaceProvider,
-            analyzer = analyzer,
-            engineName = resolvedDecoder.name,
-            resolutionMode = config.resolutionMode,
-            cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA,
-        )
-        if (result.isFailure) {
-            val detail = result.exceptionOrNull()?.message ?: "相机初始化失败"
-            Log.e(TAG, "Compose 相机绑定失败: $detail", result.exceptionOrNull())
-            callbacks.onError(ScanError.CameraUnavailable(detail))
-        }
     }
 
     internal fun unbindSession() {
@@ -320,10 +333,12 @@ class BarcodeScannerState internal constructor(
         }
         return PreviewCoordinateMapper.mapFrameToTracked(
             frameResult = frameResult,
-            viewWidth = width,
-            viewHeight = height,
-            scaleMode = PreviewCoordinateMapper.ScaleMode.FILL_CENTER,
-            minMarkerDistancePx = density * MIN_MARKER_GAP_DP,
+            viewport = PreviewCoordinateMapper.TrackingViewport(
+                viewWidth = width,
+                viewHeight = height,
+                scaleMode = PreviewCoordinateMapper.ScaleMode.FILL_CENTER,
+                minMarkerDistancePx = density * MIN_MARKER_GAP_DP,
+            ),
             isAlreadyScannedProvider = isAlreadyScanned,
         )
     }

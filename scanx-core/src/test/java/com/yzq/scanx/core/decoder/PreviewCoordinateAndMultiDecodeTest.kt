@@ -59,9 +59,11 @@ class PreviewCoordinateAndMultiDecodeTest {
         val frame = BarcodeFrameResult(listOf(codeA, codeB), frameWidth = 1000, frameHeight = 1000)
         val tracked = PreviewCoordinateMapper.mapFrameToTracked(
             frameResult = frame,
-            viewWidth = 1000f,
-            viewHeight = 1000f,
-            minMarkerDistancePx = 120f,
+            viewport = PreviewCoordinateMapper.TrackingViewport(
+                viewWidth = 1000f,
+                viewHeight = 1000f,
+                minMarkerDistancePx = 120f,
+            ),
         )
         assertEquals(2, tracked.size)
         val distance = hypot(

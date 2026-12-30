@@ -40,35 +40,15 @@ class ZxingCppDecoder : BarcodeDecoder {
     ): Result<BarcodeFrameResult> = synchronized(decodeLock) {
         configureOptions(request)
         val rotation = FrameGeometry.normalizeRotation(imageProxy.imageInfo.rotationDegrees)
-        val uprightWidth = if (rotation == 90 || rotation == 270) {
-            imageProxy.height
-        } else {
-            imageProxy.width
-        }
-        val uprightHeight = if (rotation == 90 || rotation == 270) {
-            imageProxy.width
-        } else {
-            imageProxy.height
-        }
-
+        val (uprightWidth, uprightHeight) = resolveUprightSize(imageProxy, rotation)
         val originalCrop = imageProxy.cropRect
-        val roi = request.roi
-        var uprightOffsetX = 0f
-        var uprightOffsetY = 0f
-        if (roi != null && roi.isValid()) {
-            val sensorCrop = FrameGeometry.mapDisplayRoiToSensorRect(
-                sensorWidth = imageProxy.width,
-                sensorHeight = imageProxy.height,
-                rotationDegrees = rotation,
-                displayRoi = roi,
-            )
-            if (sensorCrop.width() > 0 && sensorCrop.height() > 0) {
-                imageProxy.setCropRect(sensorCrop)
-                val uprightCrop = FrameGeometry.computeClampedCropRect(uprightWidth, uprightHeight, roi)
-                uprightOffsetX = uprightCrop.left.toFloat()
-                uprightOffsetY = uprightCrop.top.toFloat()
-            }
-        }
+        val (uprightOffsetX, uprightOffsetY) = applyDisplayRoi(
+            imageProxy = imageProxy,
+            rotation = rotation,
+            uprightWidth = uprightWidth,
+            uprightHeight = uprightHeight,
+            request = request,
+        )
 
         val rawList = try {
             runCatching { reader.read(imageProxy) }
@@ -96,6 +76,39 @@ class ZxingCppDecoder : BarcodeDecoder {
         } else {
             Result.success(BarcodeFrameResult(barcodes, uprightWidth, uprightHeight))
         }
+    }
+
+    private fun resolveUprightSize(imageProxy: ImageProxy, rotation: Int): Pair<Int, Int> {
+        return if (rotation == 90 || rotation == 270) {
+            Pair(imageProxy.height, imageProxy.width)
+        } else {
+            Pair(imageProxy.width, imageProxy.height)
+        }
+    }
+
+    private fun applyDisplayRoi(
+        imageProxy: ImageProxy,
+        rotation: Int,
+        uprightWidth: Int,
+        uprightHeight: Int,
+        request: BarcodeDecodeRequest,
+    ): Pair<Float, Float> {
+        val roi = request.roi ?: return Pair(0f, 0f)
+        if (!roi.isValid()) {
+            return Pair(0f, 0f)
+        }
+        val sensorCrop = FrameGeometry.mapDisplayRoiToSensorRect(
+            sensorWidth = imageProxy.width,
+            sensorHeight = imageProxy.height,
+            rotationDegrees = rotation,
+            displayRoi = roi,
+        )
+        if (sensorCrop.width() <= 0 || sensorCrop.height() <= 0) {
+            return Pair(0f, 0f)
+        }
+        imageProxy.setCropRect(sensorCrop)
+        val uprightCrop = FrameGeometry.computeClampedCropRect(uprightWidth, uprightHeight, roi)
+        return Pair(uprightCrop.left.toFloat(), uprightCrop.top.toFloat())
     }
 
     override suspend fun decodeBitmap(

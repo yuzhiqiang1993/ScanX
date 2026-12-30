@@ -78,6 +78,16 @@ object FrameGeometry {
     }
 
     /**
+     * Y 平面尺寸与步长描述
+     */
+    data class YPlaneSpec(
+        val width: Int,
+        val height: Int,
+        val rowStride: Int,
+        val pixelStride: Int,
+    )
+
+    /**
      * 从 CameraX [ImageProxy] 的 Plane 0 提取紧凑 Y 亮度平面数据，支持外部缓冲区复用
      */
     fun extractLuminancePlane(
@@ -87,12 +97,15 @@ object FrameGeometry {
         val width = imageProxy.width
         val height = imageProxy.height
         val plane = imageProxy.planes[0]
-        val compact = extractCompactYPlane(
-            buffer = plane.buffer,
+        val spec = YPlaneSpec(
             width = width,
             height = height,
             rowStride = plane.rowStride,
             pixelStride = plane.pixelStride,
+        )
+        val compact = extractCompactYPlane(
+            buffer = plane.buffer,
+            spec = spec,
             reuseBuffer = reuseBuffer,
         )
         return LuminanceFrame(
@@ -108,18 +121,15 @@ object FrameGeometry {
      */
     fun extractCompactYPlane(
         buffer: ByteBuffer,
-        width: Int,
-        height: Int,
-        rowStride: Int,
-        pixelStride: Int,
+        spec: YPlaneSpec,
         reuseBuffer: ByteArray? = null,
     ): ByteArray {
+        val width = spec.width
+        val height = spec.height
+        val rowStride = spec.rowStride
+        val pixelStride = spec.pixelStride
         val requiredSize = width * height
-        val output = if (reuseBuffer != null && reuseBuffer.size >= requiredSize) {
-            reuseBuffer
-        } else {
-            ByteArray(requiredSize)
-        }
+        val output = acquireBuffer(requiredSize, reuseBuffer)
         val duplicate = buffer.duplicate()
         duplicate.rewind()
 
@@ -127,7 +137,6 @@ object FrameGeometry {
             duplicate.get(output, 0, requiredSize)
             return output
         }
-
         if (pixelStride == 1) {
             for (row in 0 until height) {
                 duplicate.position(row * rowStride)
@@ -135,7 +144,6 @@ object FrameGeometry {
             }
             return output
         }
-
         for (row in 0 until height) {
             val rowOffset = row * rowStride
             val dstRowOffset = row * width
@@ -158,53 +166,62 @@ object FrameGeometry {
         if (normalized == 0) {
             return LuminanceFrame(frame.data, frame.width, frame.height, 0)
         }
-        val width = frame.width
-        val height = frame.height
-        val requiredSize = width * height
-        val output = if (reuseBuffer != null && reuseBuffer.size >= requiredSize) {
+        val output = acquireBuffer(frame.width * frame.height, reuseBuffer)
+        return when (normalized) {
+            90 -> rotate90(frame, output)
+            180 -> rotate180(frame, output)
+            270 -> rotate270(frame, output)
+            else -> LuminanceFrame(frame.data, frame.width, frame.height, 0)
+        }
+    }
+
+    private fun acquireBuffer(requiredSize: Int, reuseBuffer: ByteArray?): ByteArray {
+        return if (reuseBuffer != null && reuseBuffer.size >= requiredSize) {
             reuseBuffer
         } else {
             ByteArray(requiredSize)
         }
+    }
+
+    private fun rotate90(frame: LuminanceFrame, output: ByteArray): LuminanceFrame {
+        val width = frame.width
+        val height = frame.height
         val src = frame.data
-
-        when (normalized) {
-            90 -> {
-                for (y in 0 until height) {
-                    val srcRow = y * width
-                    val dstCol = height - 1 - y
-                    for (x in 0 until width) {
-                        output[x * height + dstCol] = src[srcRow + x]
-                    }
-                }
-                return LuminanceFrame(output, height, width, 0)
-            }
-
-            180 -> {
-                for (y in 0 until height) {
-                    val srcRow = y * width
-                    val dstRow = (height - 1 - y) * width
-                    for (x in 0 until width) {
-                        output[dstRow + (width - 1 - x)] = src[srcRow + x]
-                    }
-                }
-                return LuminanceFrame(output, width, height, 0)
-            }
-
-            270 -> {
-                for (y in 0 until height) {
-                    val srcRow = y * width
-                    for (x in 0 until width) {
-                        output[(width - 1 - x) * height + y] = src[srcRow + x]
-                    }
-                }
-                return LuminanceFrame(output, height, width, 0)
-            }
-
-            else -> {
-                return LuminanceFrame(src, width, height, 0)
+        for (y in 0 until height) {
+            val srcRow = y * width
+            val dstCol = height - 1 - y
+            for (x in 0 until width) {
+                output[x * height + dstCol] = src[srcRow + x]
             }
         }
+        return LuminanceFrame(output, height, width, 0)
+    }
+
+    private fun rotate180(frame: LuminanceFrame, output: ByteArray): LuminanceFrame {
+        val width = frame.width
+        val height = frame.height
+        val src = frame.data
+        for (y in 0 until height) {
+            val srcRow = y * width
+            val dstRow = (height - 1 - y) * width
+            for (x in 0 until width) {
+                output[dstRow + (width - 1 - x)] = src[srcRow + x]
+            }
+        }
+        return LuminanceFrame(output, width, height, 0)
+    }
+
+    private fun rotate270(frame: LuminanceFrame, output: ByteArray): LuminanceFrame {
+        val width = frame.width
+        val height = frame.height
+        val src = frame.data
+        for (y in 0 until height) {
+            val srcRow = y * width
+            for (x in 0 until width) {
+                output[(width - 1 - x) * height + y] = src[srcRow + x]
+            }
+        }
+        return LuminanceFrame(output, height, width, 0)
     }
 
     /**

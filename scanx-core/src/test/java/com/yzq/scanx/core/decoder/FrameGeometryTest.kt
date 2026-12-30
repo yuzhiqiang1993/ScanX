@@ -68,10 +68,12 @@ class FrameGeometryTest {
         val reuse = ByteArray(10)
         val compact = FrameGeometry.extractCompactYPlane(
             buffer = ByteBuffer.wrap(padded),
-            width = width,
-            height = height,
-            rowStride = rowStride,
-            pixelStride = 1,
+            spec = FrameGeometry.YPlaneSpec(
+                width = width,
+                height = height,
+                rowStride = rowStride,
+                pixelStride = 1,
+            ),
             reuseBuffer = reuse,
         )
         assertSame(reuse, compact)

@@ -1,6 +1,7 @@
 package com.yzq.scanx.core.decoder
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import androidx.camera.core.ImageProxy
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -89,6 +90,25 @@ class ZxingJavaDecoder : BarcodeDecoder {
         }
 
         applyHintsIfNeeded(request.formats)
+        val primaryBarcodes = decodePrimaryRegion(upright, crop, request, source)
+        if (primaryBarcodes.isNotEmpty()) {
+            return Result.success(BarcodeFrameResult(primaryBarcodes, upright.width, upright.height))
+        }
+        if (shouldTryOrthogonalOneD(request)) {
+            val orthoBarcodes = decodeOrthogonalOneD(upright, request, source)
+            if (orthoBarcodes.isNotEmpty()) {
+                return Result.success(BarcodeFrameResult(orthoBarcodes, upright.width, upright.height))
+            }
+        }
+        return Result.failure(ScanXException.NotFound())
+    }
+
+    private fun decodePrimaryRegion(
+        upright: LuminanceFrame,
+        crop: Rect,
+        request: BarcodeDecodeRequest,
+        source: ScanSource,
+    ): List<BarcodeData> {
         val primarySource = PlanarYUVLuminanceSource(
             upright.data,
             upright.width,
@@ -99,47 +119,41 @@ class ZxingJavaDecoder : BarcodeDecoder {
             crop.height(),
             false,
         )
-        val primaryRaw = decodeRawList(primarySource, request)
-        if (primaryRaw.isNotEmpty()) {
-            val mapped = primaryRaw.map { raw ->
-                raw.toBarcodeData(
-                    source = source,
-                    offsetX = crop.left.toFloat(),
-                    offsetY = crop.top.toFloat(),
-                    uprightWidth = upright.width,
-                    uprightHeight = upright.height,
-                )
-            }
-            return Result.success(BarcodeFrameResult(mapped, upright.width, upright.height))
-        }
-
-        if (shouldTryOrthogonalOneD(request)) {
-            val rotated90 = FrameGeometry.rotateLuminance(upright, 90, secondaryRotatedBuffer)
-            secondaryRotatedBuffer = rotated90.data
-            val orthoSource = PlanarYUVLuminanceSource(
-                rotated90.data,
-                rotated90.width,
-                rotated90.height,
-                0,
-                0,
-                rotated90.width,
-                rotated90.height,
-                false,
+        return decodeRawList(primarySource, request).map { raw ->
+            raw.toBarcodeData(
+                source = source,
+                offsetX = crop.left.toFloat(),
+                offsetY = crop.top.toFloat(),
+                uprightWidth = upright.width,
+                uprightHeight = upright.height,
             )
-            val orthoRaw = decodeRawList(orthoSource, request)
-            if (orthoRaw.isNotEmpty()) {
-                val mapped = orthoRaw.map { raw ->
-                    raw.toBarcodeDataFromRotated90(
-                        source = source,
-                        uprightWidth = upright.width,
-                        uprightHeight = upright.height,
-                    )
-                }
-                return Result.success(BarcodeFrameResult(mapped, upright.width, upright.height))
-            }
         }
+    }
 
-        return Result.failure(ScanXException.NotFound())
+    private fun decodeOrthogonalOneD(
+        upright: LuminanceFrame,
+        request: BarcodeDecodeRequest,
+        source: ScanSource,
+    ): List<BarcodeData> {
+        val rotated90 = FrameGeometry.rotateLuminance(upright, 90, secondaryRotatedBuffer)
+        secondaryRotatedBuffer = rotated90.data
+        val orthoSource = PlanarYUVLuminanceSource(
+            rotated90.data,
+            rotated90.width,
+            rotated90.height,
+            0,
+            0,
+            rotated90.width,
+            rotated90.height,
+            false,
+        )
+        return decodeRawList(orthoSource, request).map { raw ->
+            raw.toBarcodeDataFromRotated90(
+                source = source,
+                uprightWidth = upright.width,
+                uprightHeight = upright.height,
+            )
+        }
     }
 
     override suspend fun decodeBitmap(
