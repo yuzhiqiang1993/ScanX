@@ -43,12 +43,12 @@ jobs:
       - name: Run release verification
         run: >
           ./gradlew
-          :zxing-core:testDebugUnitTest
-          :zxing-core:lintRelease
-          :zxing-zxingcpp:lintRelease
-          :zxing-mlkit:lintRelease
-          :zxing-view:lintRelease
-          :zxing-compose:lintRelease
+          :scanx-core:testDebugUnitTest
+          :scanx-core:lintRelease
+          :scanx-zxingcpp:lintRelease
+          :scanx-mlkit:lintRelease
+          :scanx-view:lintRelease
+          :scanx-compose:lintRelease
           :app:assembleRelease
           publishToMavenLocal
 
@@ -62,6 +62,6 @@ jobs:
             PRERELEASE_FLAG="--prerelease"
           fi
           gh release create "${TAG_NAME}" \
-            --title "ZXing ${TAG_NAME}" \
+            --title "ScanX ${TAG_NAME}" \
             --generate-notes \
             ${PRERELEASE_FLAG}

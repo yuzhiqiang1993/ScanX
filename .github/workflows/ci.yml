@@ -35,16 +35,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
-        run: ./gradlew :zxing-core:testDebugUnitTest
+        run: ./gradlew :scanx-core:testDebugUnitTest
 
       - name: Run Lint across all modules
         run: >
           ./gradlew
-          :zxing-core:lintDebug :zxing-core:lintRelease
-          :zxing-zxingcpp:lintDebug :zxing-zxingcpp:lintRelease
-          :zxing-mlkit:lintDebug :zxing-mlkit:lintRelease
-          :zxing-view:lintDebug :zxing-view:lintRelease
-          :zxing-compose:lintDebug :zxing-compose:lintRelease
+          :scanx-core:lintDebug :scanx-core:lintRelease
+          :scanx-zxingcpp:lintDebug :scanx-zxingcpp:lintRelease
+          :scanx-mlkit:lintDebug :scanx-mlkit:lintRelease
+          :scanx-view:lintDebug :scanx-view:lintRelease
+          :scanx-compose:lintDebug :scanx-compose:lintRelease
           :app:lintDebug
 
       - name: Assemble sample Debug and Release APKs

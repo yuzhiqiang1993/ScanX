@@ -88,14 +88,14 @@ build: upgrade CameraX to 1.5.3
 
 ```bash
 # 单元测试
-./gradlew :zxing-core:testDebugUnitTest
+./gradlew :scanx-core:testDebugUnitTest
 
 # 全模块 Lint
-./gradlew :zxing-core:lintDebug :zxing-core:lintRelease \
-  :zxing-zxingcpp:lintDebug :zxing-zxingcpp:lintRelease \
-  :zxing-mlkit:lintDebug :zxing-mlkit:lintRelease \
-  :zxing-view:lintDebug :zxing-view:lintRelease \
-  :zxing-compose:lintDebug :zxing-compose:lintRelease \
+./gradlew :scanx-core:lintDebug :scanx-core:lintRelease \
+  :scanx-zxingcpp:lintDebug :scanx-zxingcpp:lintRelease \
+  :scanx-mlkit:lintDebug :scanx-mlkit:lintRelease \
+  :scanx-view:lintDebug :scanx-view:lintRelease \
+  :scanx-compose:lintDebug :scanx-compose:lintRelease \
   :app:lintDebug
 
 # R8 混淆 Release 构建与本地 Maven 产物检查

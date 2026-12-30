@@ -1,39 +1,41 @@
-# ZXing 3.0 for Android
+# ScanX
 
-基于 **Kotlin + CameraX + 可插拔解码引擎** 重构的现代 Android 扫码与生码库。
+面向现代 Android 的多引擎扫码与生码框架（原 `yuzhiqiang1993/zxing` 3.0 全面演进版），基于 **Kotlin + CameraX + 可插拔解码引擎** 构建。
 
-- **多引擎自由插拔**：默认纯 Java ZXing 零 native 体积兜底；按需引入 `zxing-zxingcpp`（C++20 原生高速引擎，支持 16KB 内存页对齐）或 `zxing-mlkit`（离线 Bundled ML Kit），通过 SPI 自动生效，也支持自定义 `BarcodeDecoder`。
+- **多引擎自由插拔**：默认内置纯 Java ZXing 零 native 体积兜底；按需引入 `scanx-zxingcpp`（C++20 原生高速引擎，支持 16KB 内存页对齐）或 `scanx-mlkit`（离线 Bundled ML Kit），通过 SPI 自动生效，也支持自定义 `BarcodeDecoder`。
 - **完整现代扫码体验**：同屏多码冻结标点选择、iOS 风格实时贴附四角框与操作胶囊、远距离小码自动变焦（含手动手势让权与双击 1x/2x 变焦）、连续扫码 4 种去重策略、一维码宽框与横竖屏 90° 自动补解、零依赖结构化语义解析。
 - **View 与 Compose 双一等公民 & 4 级 UI 定制**：开箱 `CaptureActivity` / `ScanBarcodeContract`、可内嵌 `BarcodeScannerView`，以及基于 `androidx.camera:camera-compose`（`CameraXViewfinder`）无 `AndroidView` 套壳的原生 `BarcodeScanner`；从预设样式到插槽组合、自定义 `ScannerOverlay` / `CaptureActivity` 钩子，直到 Headless 核心底座，无需拷贝源码即可定制任意界面。
 - **现代 Android 完整适配 & 极小权限面**：`minSdk 24` / `compileSdk 35`，内置 Android 15 Edge-to-Edge 安全区适配、Photo Picker 免存储权限相册识图（支持单图多码）、点击对焦波纹、双指缩放、暗光自动提示手电筒与静音感知提示音；库 Manifest 仅声明 `CAMERA` 权限。
 
-> 2.x 旧版本代码保留在 [`2.x`](../../tree/2.x) 分支；老项目升级请参考 [MIGRATION.md](MIGRATION.md)，分支管理与发版规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+> 2.x 旧版本（`zxing`）代码完整保留在 [`2.x`](../../tree/2.x) 分支；老项目从 2.x 升级请参考 [MIGRATION.md](MIGRATION.md)，分支管理与发版规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ---
 
 ## 模块矩阵
 
+Maven Central 统一发布在 `com.xeonyu` 坐标族下，根包名为 `com.yzq.scanx`。
+
 | 模块 | Maven Central 坐标 | 职责与适用场景 |
 | :--- | :--- | :--- |
-| `zxing-core` | `io.github.yuzhiqiang1993:zxing-core:3.0.0` | 核心底座：CameraX 会话与自动变焦控制、可插拔 `BarcodeDecoder` / SPI 注册中心、多策略去重、默认 ZXing-Java 引擎、免权限图片识图（单码/多码）、结构化语义解析、二维码/条码生成 |
-| `zxing-view` | `io.github.yuzhiqiang1993:zxing-view:3.0.0` | 传统 View 体系：可扩展 `open class CaptureActivity`、`ScanBarcodeContract`、可内嵌 `BarcodeScannerView`、`ScanOverlayView` 与可替换 `ScannerOverlay` 协议 |
-| `zxing-compose` | `io.github.yuzhiqiang1993:zxing-compose:3.0.0` | Jetpack Compose 原生 `BarcodeScanner`、`ScannerOverlayScope` 与可自由组合的 `ScanOverlay` / `BarcodeTrackingOverlay` / `MultiBarcodeMarkerOverlay` / `FocusIndicatorOverlay` |
-| `zxing-zxingcpp` | `io.github.yuzhiqiang1993:zxing-zxingcpp:3.0.0` | **推荐引擎**：基于官方 `io.github.zxing-cpp:android` 的 C++20 原生引擎，SPI 优先级最高（200），支持多码同帧解码与 16KB 对齐 |
-| `zxing-mlkit` | `io.github.yuzhiqiang1993:zxing-mlkit:3.0.0` | **可选引擎**：离线 Bundled Google ML Kit（无需 Play Services），SPI 优先级 180，内置原生自动变焦建议，弱光与远距离表现优秀 |
+| `scanx-core` | `com.xeonyu:scanx-core:3.0.0` | 核心底座：CameraX 会话与自动变焦控制、可插拔 `BarcodeDecoder` / SPI 注册中心、多策略去重、默认 ZXing-Java 引擎、免权限图片识图（单码/多码）、结构化语义解析、二维码/条码生成 |
+| `scanx-view` | `com.xeonyu:scanx-view:3.0.0` | 传统 View 体系：可扩展 `open class CaptureActivity`、`ScanBarcodeContract`、可内嵌 `BarcodeScannerView`、`ScanOverlayView` 与可替换 `ScannerOverlay` 协议 |
+| `scanx-compose` | `com.xeonyu:scanx-compose:3.0.0` | Jetpack Compose 原生 `BarcodeScanner`、`ScannerOverlayScope` 与可自由组合的 `ScanOverlay` / `BarcodeTrackingOverlay` / `MultiBarcodeMarkerOverlay` / `FocusIndicatorOverlay` |
+| `scanx-zxingcpp` | `com.xeonyu:scanx-zxingcpp:3.0.0` | **推荐引擎**：基于官方 `io.github.zxing-cpp:android` 的 C++20 原生引擎，SPI 优先级最高（200），支持多码同帧解码与 16KB 对齐 |
+| `scanx-mlkit` | `com.xeonyu:scanx-mlkit:3.0.0` | **可选引擎**：离线 Bundled Google ML Kit（无需 Play Services），SPI 优先级 180，内置原生自动变焦建议，弱光与远距离表现优秀 |
 
 ### 按需组合
 
 ```kotlin
 dependencies {
-    val zxingVersion = "3.0.0"
+    val scanxVersion = "3.0.0"
 
-    // 1. 选择 UI 层（二选一或按需同用，会自动传递 zxing-core）
-    implementation("io.github.yuzhiqiang1993:zxing-view:$zxingVersion")
-    // implementation("io.github.yuzhiqiang1993:zxing-compose:$zxingVersion")
+    // 1. 选择 UI 层（二选一或按需同用，会自动传递 scanx-core）
+    implementation("com.xeonyu:scanx-view:$scanxVersion")
+    // implementation("com.xeonyu:scanx-compose:$scanxVersion")
 
-    // 2. 选择高性能解码引擎（不加则默认使用 zxing-core 内置的纯 Java ZXing）
-    implementation("io.github.yuzhiqiang1993:zxing-zxingcpp:$zxingVersion")
-    // implementation("io.github.yuzhiqiang1993:zxing-mlkit:$zxingVersion")
+    // 2. 选择高性能解码引擎（不加则默认使用 scanx-core 内置的纯 Java ZXing）
+    implementation("com.xeonyu:scanx-zxingcpp:$scanxVersion")
+    // implementation("com.xeonyu:scanx-mlkit:$scanxVersion")
 }
 ```
 
@@ -142,7 +144,7 @@ fun MyScannerScreen(onScanned: (BarcodeData) -> Unit) {
 ### 4. View 页面内嵌扫码、连续去重与自定义覆盖层
 
 ```xml
-<com.yzq.zxing.view.BarcodeScannerView
+<com.yzq.scanx.view.BarcodeScannerView
     android:id="@+id/scannerView"
     android:layout_width="match_parent"
     android:layout_height="match_parent" />
@@ -170,7 +172,7 @@ binding.scannerView.resetDeduplication()
 | **L1 预设与配色** | `ScanOverlayPreset` + `ScanOverlayStyle.Builder` | 同左 | 改色、改圆角、切光束/经典/iOS/一维码宽框 |
 | **L2 钩子与插槽** | 继承 `open class CaptureActivity`，重写 `onCreateScanConfig` / `onCreateCustomOverlay` / `onBarcodeConfirmed` / `onGalleryMultiBarcodesDecoded` | `BarcodeScanner(overlay = { DefaultScannerOverlay(); ... })` | 保留扫码流，定制顶/底栏、结果拦截或叠加业务 HUD |
 | **L3 完整替换覆盖层** | 实现 `ScannerOverlay` 并调用 `scannerView.setCustomOverlay(view)` | `BarcodeScanner(overlay = { ... })` 完全自绘或自由拼装子图层 | 品牌级完全定制取景框、追踪动效与多码选点交互 |
-| **L4 无头核心引擎** | 直接依赖 `zxing-core` 组合 `CameraSessionController` + `BarcodeFrameAnalyzer` + `BarcodeDecoder` | 同左 | 已有自研相机管线，仅复用解码、坐标映射、自动变焦与去重能力 |
+| **L4 无头核心引擎** | 直接依赖 `scanx-core` 组合 `CameraSessionController` + `BarcodeFrameAnalyzer` + `BarcodeDecoder` | 同左 | 已有自研相机管线，仅复用解码、坐标映射、自动变焦与去重能力 |
 
 ### 6. 相册 / Uri 免权限识图（支持单图多码）
 
@@ -209,7 +211,7 @@ when (val parsed = BarcodeContentParser.parse(data.content)) {
 
 ```kotlin
 val qrResult: Result<Bitmap> = QrCodeGenerator.generateQrCode(
-    content = "https://github.com/yuzhiqiang1993/zxing",
+    content = "https://github.com/yuzhiqiang1993/ScanX",
     options = QrCodeOptions(
         sizePx = 560,
         margin = 1,
@@ -219,7 +221,7 @@ val qrResult: Result<Bitmap> = QrCodeGenerator.generateQrCode(
 )
 
 val barcodeResult: Result<Bitmap> = QrCodeGenerator.generateBarcode(
-    content = "ZXING-300",
+    content = "SCANX-300",
     options = BarcodeOptions(format = BarcodeFormat.CODE_128),
 )
 ```
@@ -243,7 +245,7 @@ ScanConfig.create {
 ## 本地构建与发布
 
 - **环境要求**：JDK 17 或 21、Android SDK 35
-- **运行单测**：`./gradlew :zxing-core:testDebugUnitTest`
+- **运行单测**：`./gradlew :scanx-core:testDebugUnitTest`
 - **运行全模块 Lint**：`./gradlew lintDebug`
 - **发布到本地 Maven 验证**：`./gradlew publishToMavenLocal`
 - **发布到 Maven Central（Central Portal）**：配置 `mavenCentralUsername`、`mavenCentralPassword` 与 GPG 签名属性后执行 `./gradlew publishAndReleaseToMavenCentral`
