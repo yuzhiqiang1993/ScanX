@@ -2,9 +2,20 @@ name: Android CI
 
 on:
   push:
-    branches: [ master, main ]
+    branches:
+      - master
+      - 'feat/**'
+      - 'fix/**'
+      - 'refactor/**'
+      - 'build/**'
+      - 'release/**'
   pull_request:
-    branches: [ master, main ]
+    branches:
+      - master
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:

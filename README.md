@@ -7,7 +7,7 @@
 - **现代 Android 完整适配**：`minSdk 24` / `compileSdk 35`，内置 Android 15 Edge-to-Edge 安全区适配、Photo Picker 免存储权限相册识图、点击对焦、双指缩放、暗光自动提示手电筒、反色二维码识别与静音感知提示音。
 - **极小权限面**：库 Manifest 仅声明 `CAMERA` 权限，不向宿主注入 `WRITE_EXTERNAL_STORAGE`、`READ_EXTERNAL_STORAGE`、`WAKE_LOCK` 或 `VIBRATE`。
 
-> 2.x 旧版本代码保留在 [`2.x`](../../tree/2.x) 分支；老项目升级请参考 [MIGRATION.md](MIGRATION.md)。
+> 2.x 旧版本代码保留在 [`2.x`](../../tree/2.x) 分支；老项目升级请参考 [MIGRATION.md](MIGRATION.md)，分支管理与发版规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ---
 
