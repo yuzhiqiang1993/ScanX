@@ -4,10 +4,9 @@
     <application>
         <activity
             android:name="com.yzq.zxing.view.CaptureActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false"
-            android:screenOrientation="portrait"
-            android:theme="@style/Theme.Zxing.Capture"
+            android:theme="@style/ZxingTheme.Capture"
             android:windowSoftInputMode="adjustPan|stateHidden" />
     </application>
 </manifest>
