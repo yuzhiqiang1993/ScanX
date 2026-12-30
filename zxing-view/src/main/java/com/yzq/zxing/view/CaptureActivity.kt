@@ -34,22 +34,26 @@ import com.yzq.zxing.core.model.ScanError
 import com.yzq.zxing.view.databinding.ZxingActivityCaptureBinding
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * 开箱即用的全屏扫码页面
+ * 开箱即用且支持按需继承扩展的全屏扫码页面
  *
- * 内置：
- * - Android 15+ Edge-to-Edge 安全区适配；
- * - 相机运行时权限申请与拒绝引导；
- * - 免存储权限的 Photo Picker 相册识图；
- * - 手电筒单源状态同步与暗光快捷提示；
- * - 基于协程生命周期管理的省电无操作超时。
+ * 子类可按需重写以下钩子而无需拷贝整页源码：
+ * - [onCreateScanConfig]：调整生效的扫码配置；
+ * - [onCreateCustomOverlay]：返回实现 [ScannerOverlay] 的自定义覆盖层视图；
+ * - [onBarcodeConfirmed]：接管扫码确认后的处理逻辑；
+ * - [onGalleryMultiBarcodesDecoded]：自定义相册多码图片的选择交互。
  */
-class CaptureActivity : AppCompatActivity() {
+open class CaptureActivity : AppCompatActivity() {
 
-    private lateinit var binding: ZxingActivityCaptureBinding
-    private lateinit var config: ScanConfig
+    protected lateinit var binding: ZxingActivityCaptureBinding
+        private set
+
+    protected lateinit var config: ScanConfig
+        private set
+
     private var inactivityJob: Job? = null
     private var isCameraStarted: Boolean = false
 
@@ -79,18 +83,23 @@ class CaptureActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        config = IntentCompat.getParcelableExtra(
+        val rawConfig = IntentCompat.getParcelableExtra(
             intent,
             EXTRA_SCAN_CONFIG,
             ScanConfig::class.java,
         ) ?: ScanConfig()
+        config = onCreateScanConfig(rawConfig)
 
         binding = ZxingActivityCaptureBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        onCreateCustomOverlay()?.let { customOverlay ->
+            binding.zxingScannerView.setCustomOverlay(customOverlay)
+        }
+
         applyWindowInsets()
         initActions()
-        observeCameraState()
+        observeScannerStates()
         ensureCameraPermissionAndStart()
     }
 
@@ -113,6 +122,34 @@ class CaptureActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    /** 钩子：允许子类在启动相机前统一修正或增强 [ScanConfig] */
+    protected open fun onCreateScanConfig(initialConfig: ScanConfig): ScanConfig = initialConfig
+
+    /** 钩子：允许子类返回自定义的 [ScannerOverlay] 视图替代默认取景与追踪层 */
+    protected open fun onCreateCustomOverlay(): View? = null
+
+    /** 钩子：条码确认选中后的最终回调，默认打包回传并关闭页面 */
+    protected open fun onBarcodeConfirmed(data: BarcodeData) {
+        deliverSuccessAndFinish(data)
+    }
+
+    /** 钩子：相册单图解析出多个条码时的选择弹窗，可按品牌风格重写 */
+    protected open fun onGalleryMultiBarcodesDecoded(barcodes: List<BarcodeData>) {
+        if (isFinishing || isDestroyed) {
+            return
+        }
+        val labels = barcodes.map { item -> "[${item.format.name}] ${item.content}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.zxing_choose_barcode)
+            .setItems(labels) { dialogInterface, which ->
+                barcodes.getOrNull(which)?.let { chosen ->
+                    onBarcodeConfirmed(chosen)
+                }
+            }
+            .setNegativeButton(R.string.zxing_permission_cancel, null)
+            .show()
+    }
+
     private fun applyWindowInsets() {
         val topPaddingBase = binding.zxingTopBar.paddingTop
         val bottomPaddingBase = binding.zxingBottomContainer.paddingBottom
@@ -126,7 +163,11 @@ class CaptureActivity : AppCompatActivity() {
 
     private fun initActions() {
         binding.zxingBackButton.setOnClickListener { clickedView ->
-            finishCancelled()
+            if (binding.zxingScannerView.isMultiCodeFrozen.value) {
+                binding.zxingScannerView.resumeScanning()
+            } else {
+                finishCancelled()
+            }
         }
         binding.zxingFlashButton.setOnClickListener { clickedView ->
             binding.zxingScannerView.toggleTorch()
@@ -149,17 +190,28 @@ class CaptureActivity : AppCompatActivity() {
         }
     }
 
-    private fun observeCameraState() {
+    private fun observeScannerStates() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                binding.zxingScannerView.cameraState.collect { state ->
-                    renderCameraState(state)
+                combine(
+                    binding.zxingScannerView.cameraState,
+                    binding.zxingScannerView.isMultiCodeFrozen,
+                ) { cameraState, isFrozen ->
+                    Pair(cameraState, isFrozen)
+                }.collect { statePair ->
+                    renderCameraState(statePair.first, statePair.second)
                 }
             }
         }
     }
 
-    private fun renderCameraState(state: CameraSessionState) {
+    private fun renderCameraState(state: CameraSessionState, isFrozen: Boolean) {
+        if (isFrozen) {
+            binding.zxingBottomContainer.visibility = View.GONE
+            return
+        }
+        binding.zxingBottomContainer.visibility = View.VISIBLE
+
         val showFlash = config.showFlashlight && state.hasFlashUnit
         binding.zxingFlashButton.visibility = if (showFlash) {
             View.VISIBLE
@@ -216,7 +268,7 @@ class CaptureActivity : AppCompatActivity() {
             lifecycleOwner = this,
             config = singleShotConfig,
             onResult = { barcodeData ->
-                deliverSuccessAndFinish(barcodeData)
+                onBarcodeConfirmed(barcodeData)
             },
         )
     }
@@ -232,7 +284,7 @@ class CaptureActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val decoder = BarcodeDecoderRegistry.createByClassName(config.decoderFactoryClassName)
             val decodeResult = try {
-                ImageBarcodeDecoder.decode(
+                ImageBarcodeDecoder.decodeAll(
                     context = this@CaptureActivity,
                     uri = uri,
                     formats = config.formats,
@@ -250,8 +302,14 @@ class CaptureActivity : AppCompatActivity() {
                 return@launch
             }
             decodeResult.fold(
-                onSuccess = { data ->
-                    deliverSuccessAndFinish(data)
+                onSuccess = { frame ->
+                    if (frame.barcodes.size > 1 && config.multiCodeSelectionEnabled) {
+                        onGalleryMultiBarcodesDecoded(frame.barcodes)
+                    } else {
+                        frame.barcodes.firstOrNull()?.let { single ->
+                            onBarcodeConfirmed(single)
+                        }
+                    }
                 },
                 onFailure = { error ->
                     if (LOG_ENABLE) {
@@ -267,7 +325,7 @@ class CaptureActivity : AppCompatActivity() {
         }
     }
 
-    private fun deliverSuccessAndFinish(data: BarcodeData) {
+    protected fun deliverSuccessAndFinish(data: BarcodeData) {
         if (isFinishing || isDestroyed) {
             return
         }
@@ -278,7 +336,7 @@ class CaptureActivity : AppCompatActivity() {
         finish()
     }
 
-    private fun finishCancelled() {
+    protected fun finishCancelled() {
         if (isFinishing || isDestroyed) {
             return
         }
@@ -286,7 +344,7 @@ class CaptureActivity : AppCompatActivity() {
         finish()
     }
 
-    private fun finishWithError(error: ScanError) {
+    protected fun finishWithError(error: ScanError) {
         if (isFinishing || isDestroyed) {
             return
         }

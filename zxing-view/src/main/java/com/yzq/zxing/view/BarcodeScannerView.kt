@@ -8,30 +8,44 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.yzq.zxing.core.camera.AutoZoomController
+import com.yzq.zxing.core.camera.BarcodeAnalyzerCallbacks
 import com.yzq.zxing.core.camera.BarcodeFrameAnalyzer
 import com.yzq.zxing.core.camera.CameraSessionController
 import com.yzq.zxing.core.camera.CameraSessionState
 import com.yzq.zxing.core.decoder.BarcodeDecoder
 import com.yzq.zxing.core.decoder.BarcodeDecoderRegistry
+import com.yzq.zxing.core.decoder.PreviewCoordinateMapper
 import com.yzq.zxing.core.feedback.ScanFeedbackManager
 import com.yzq.zxing.core.model.BarcodeData
+import com.yzq.zxing.core.model.BarcodeFrameResult
 import com.yzq.zxing.core.model.ScanConfig
 import com.yzq.zxing.core.model.ScanError
 import com.yzq.zxing.core.model.ScanOverlayStyle
+import com.yzq.zxing.core.model.TrackedBarcode
 import com.yzq.zxing.view.databinding.ZxingViewScannerBinding
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
  * 可独立内嵌到任意 Activity、Fragment 或 BottomSheet 的扫码视图组件
  *
- * 内部整合 CameraX 预览、点击对焦、双指缩放、可插拔解码器、音频/触觉反馈与扫描框动画，
- * 宿主只需调用 [bindToLifecycle] 即可零拷贝完成扫码集成。
+ * 内置：
+ * - CameraX 预览与分析（720p/1080p 可选）、点击对焦（带波纹指示）、双指缩放、双击 1x/2x 变焦；
+ * - 远距离小码双层自动变焦（ML Kit 原生预放大 + 通用面积占比拉近）；
+ * - iOS 风格实时贴附追踪框与点击确认模式；
+ * - 同帧多码冻结快照与呼吸标点选择；
+ * - 插件化 [ScannerOverlay] 覆盖层替换能力，支持业务完全自定义 UI。
  */
 class BarcodeScannerView @JvmOverloads constructor(
     context: Context,
@@ -44,14 +58,27 @@ class BarcodeScannerView @JvmOverloads constructor(
     private val cameraController = CameraSessionController(context)
     private val feedbackManager = ScanFeedbackManager(context)
 
+    private var activeOverlay: ScannerOverlay = binding.zxingOverlayView
+    private var activeConfig: ScanConfig = ScanConfig()
     private var activeDecoder: BarcodeDecoder? = null
     private var ownsDecoder: Boolean = false
     private var activeAnalyzer: BarcodeFrameAnalyzer? = null
     private var boundLifecycleOwner: LifecycleOwner? = null
     private var lifecycleObserver: DefaultLifecycleObserver? = null
+    private var confirmDelayJob: Job? = null
 
     private var onBarcodeResultListener: ((BarcodeData) -> Unit)? = null
     private var onErrorListener: ((ScanError) -> Unit)? = null
+
+    private val _trackedBarcodes = MutableStateFlow<List<TrackedBarcode>>(emptyList())
+
+    /** 当前帧映射到视图坐标的实时追踪条码列表，供宿主自定义联动 UI 观察 */
+    val trackedBarcodes: StateFlow<List<TrackedBarcode>> = _trackedBarcodes.asStateFlow()
+
+    private val _isMultiCodeFrozen = MutableStateFlow(false)
+
+    /** 当前是否处于多码同屏冻结选码态 */
+    val isMultiCodeFrozen: StateFlow<Boolean> = _isMultiCodeFrozen.asStateFlow()
 
     /** 当前相机运行状态流（就绪、闪光灯、暗光、变焦与生效引擎） */
     val cameraState: StateFlow<CameraSessionState> = cameraController.state
@@ -61,6 +88,7 @@ class BarcodeScannerView @JvmOverloads constructor(
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 cameraController.scaleZoomBy(detector.scaleFactor)
+                activeAnalyzer?.notifyManualZoom()
                 return true
             }
         },
@@ -72,15 +100,27 @@ class BarcodeScannerView @JvmOverloads constructor(
             override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
                 val point = binding.zxingPreviewView.meteringPointFactory.createPoint(event.x, event.y)
                 cameraController.focusAt(point)
+                activeOverlay.onFocusIndicatorTriggered(event.x, event.y)
                 return true
+            }
+
+            override fun onDoubleTap(event: MotionEvent): Boolean {
+                if (activeConfig.doubleTapZoomEnabled) {
+                    cameraController.toggleDoubleTapZoom()
+                    activeAnalyzer?.notifyManualZoom()
+                    return true
+                }
+                return false
             }
         },
     )
 
     init {
         binding.zxingPreviewView.setOnTouchListener { view, event ->
-            scaleGestureDetector.onTouchEvent(event)
-            tapGestureDetector.onTouchEvent(event)
+            if (!_isMultiCodeFrozen.value) {
+                scaleGestureDetector.onTouchEvent(event)
+                tapGestureDetector.onTouchEvent(event)
+            }
             if (event.action == MotionEvent.ACTION_UP) {
                 view.performClick()
             }
@@ -103,14 +143,37 @@ class BarcodeScannerView @JvmOverloads constructor(
         onErrorListener = listener
     }
 
-    /** 更新默认取景框样式 */
-    fun setOverlayStyle(style: ScanOverlayStyle) {
-        binding.zxingOverlayView.setOverlayStyle(style)
+    /**
+     * 替换为业务完全自定义的覆盖层 View（须实现 [ScannerOverlay] 协议）
+     *
+     * 替换后原有的取景框、贴附追踪、多码标点和对焦动效均交由自定义 View 接管。
+     */
+    fun setCustomOverlay(overlayView: View) {
+        val overlay = overlayView as? ScannerOverlay ?: run {
+            Log.e(TAG, "自定义覆盖层必须实现 ScannerOverlay 接口: ${overlayView.javaClass.name}")
+            return
+        }
+        binding.zxingOverlayContainer.removeAllViews()
+        binding.zxingOverlayContainer.addView(
+            overlayView,
+            LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        activeOverlay = overlay
+        activeOverlay.setOverlayStyle(activeConfig.overlayStyle)
+        activeOverlay.setOnBarcodeTapListener { data ->
+            handleTapConfirmedBarcode(data)
+        }
     }
 
-    /** 控制内置取景框是否显示（自定义外部遮罩时可设为 false） */
+    /** 更新覆盖层视觉样式 */
+    fun setOverlayStyle(style: ScanOverlayStyle) {
+        activeConfig = activeConfig.copy(overlayStyle = style)
+        activeOverlay.setOverlayStyle(style)
+    }
+
+    /** 控制覆盖层容器是否可见 */
     fun setShowDefaultOverlay(visible: Boolean) {
-        binding.zxingOverlayView.visibility = if (visible) {
+        binding.zxingOverlayContainer.visibility = if (visible) {
             View.VISIBLE
         } else {
             View.GONE
@@ -119,11 +182,6 @@ class BarcodeScannerView @JvmOverloads constructor(
 
     /**
      * 绑定到宿主生命周期并启动相机扫描
-     *
-     * @param lifecycleOwner 宿主 Activity 或 Fragment 的 viewLifecycleOwner
-     * @param config 扫码配置
-     * @param decoder 可选自定义解码引擎；为 null 时按 [ScanConfig.decoderFactoryClassName] 或 SPI 自动装配
-     * @param onResult 扫码成功回调（主线程回调）
      */
     @JvmOverloads
     fun bindToLifecycle(
@@ -136,25 +194,35 @@ class BarcodeScannerView @JvmOverloads constructor(
             onBarcodeResultListener = onResult
         }
         unbindCurrentSession()
-        binding.zxingOverlayView.setOverlayStyle(config.overlayStyle)
+        activeConfig = config
+        activeOverlay.setOverlayStyle(config.overlayStyle)
+        activeOverlay.setOnBarcodeTapListener { data ->
+            handleTapConfirmedBarcode(data)
+        }
 
         val resolvedDecoder = decoder ?: BarcodeDecoderRegistry.createByClassName(config.decoderFactoryClassName)
         activeDecoder = resolvedDecoder
         ownsDecoder = decoder == null
 
+        val autoZoomController = AutoZoomController(
+            enabled = config.autoZoomEnabled,
+            maxAutoZoomRatio = config.maxAutoZoomRatio,
+        )
+        cameraController.attachAutoZoomController(autoZoomController)
+
+        if (config.autoZoomEnabled) {
+            resolvedDecoder.setZoomSuggestionListener(config.maxAutoZoomRatio) { suggestedRatio ->
+                post { cameraController.applyEngineZoomSuggestion(suggestedRatio) }
+            }
+        } else {
+            resolvedDecoder.setZoomSuggestionListener(listener = null)
+        }
+
         val analyzer = BarcodeFrameAnalyzer(
             config = config,
             decoder = resolvedDecoder,
-            roiProvider = { binding.zxingOverlayView.getFramingRectNormalized() },
-            onBarcodeDetected = { barcodeData ->
-                lifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
-                    feedbackManager.notifySuccess(config.playBeep, config.vibrate, this@BarcodeScannerView)
-                    onBarcodeResultListener?.invoke(barcodeData)
-                }
-            },
-            onLowLightChanged = { isLowLight ->
-                cameraController.updateLowLight(isLowLight)
-            },
+            callbacks = createAnalyzerCallbacks(lifecycleOwner, config),
+            autoZoomController = autoZoomController,
         )
         activeAnalyzer = analyzer
         attachLifecycleObserver(lifecycleOwner)
@@ -165,6 +233,7 @@ class BarcodeScannerView @JvmOverloads constructor(
                 surfaceProvider = binding.zxingPreviewView.surfaceProvider,
                 analyzer = analyzer,
                 engineName = resolvedDecoder.name,
+                resolutionMode = config.resolutionMode,
             )
             if (result.isFailure) {
                 val detail = result.exceptionOrNull()?.message ?: "相机启动失败"
@@ -188,13 +257,19 @@ class BarcodeScannerView @JvmOverloads constructor(
     /** 暂停解码与扫描线动画（保留相机画面） */
     fun pauseScanning() {
         activeAnalyzer?.pause()
-        binding.zxingOverlayView.pauseAnimation()
+        activeOverlay.pauseAnimation()
     }
 
-    /** 恢复解码与扫描线动画 */
+    /** 恢复解码与扫描线动画，并退出可能存在的多码冻结态 */
     fun resumeScanning() {
+        clearMultiCodeFreeze()
         activeAnalyzer?.resume()
-        binding.zxingOverlayView.resumeAnimation()
+        activeOverlay.resumeAnimation()
+    }
+
+    /** 清空连续扫码去重历史记录（常用于会话唯一模式盘点重置） */
+    fun resetDeduplication() {
+        activeAnalyzer?.resetDeduplication()
     }
 
     /** 主动释放相机、解码器及反馈资源 */
@@ -204,14 +279,134 @@ class BarcodeScannerView @JvmOverloads constructor(
         feedbackManager.close()
     }
 
+    private fun createAnalyzerCallbacks(
+        lifecycleOwner: LifecycleOwner,
+        config: ScanConfig,
+    ): BarcodeAnalyzerCallbacks {
+        return BarcodeAnalyzerCallbacks(
+            roiProvider = { activeOverlay.getFramingRectNormalized() },
+            onBarcodeDetected = { barcodeData ->
+                lifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
+                    deliverDetectedBarcode(lifecycleOwner, config, barcodeData)
+                }
+            },
+            onFrameTracked = { frameResult, isScannedCheck ->
+                post {
+                    val mapped = mapFrameToOverlaySpace(frameResult, isScannedCheck)
+                    _trackedBarcodes.value = mapped
+                    activeOverlay.onTrackedBarcodesUpdated(mapped, config.interactionMode)
+                }
+            },
+            onMultiBarcodesDetected = { frameResult ->
+                lifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
+                    enterMultiCodeFreeze(frameResult)
+                }
+            },
+            onLowLightChanged = { isLowLight ->
+                cameraController.updateLowLight(isLowLight)
+            },
+            onAutoZoomRequested = { targetRatio ->
+                post { cameraController.applyAutoZoomRatio(targetRatio) }
+            },
+            currentZoomProvider = { cameraController.getZoomSnapshot() },
+        )
+    }
+
+    private fun deliverDetectedBarcode(
+        lifecycleOwner: LifecycleOwner,
+        config: ScanConfig,
+        barcodeData: BarcodeData,
+    ) {
+        feedbackManager.notifySuccess(config.playBeep, config.vibrate, this)
+        val matchedTracked = _trackedBarcodes.value.firstOrNull { tracked ->
+            tracked.data.content == barcodeData.content && tracked.data.format == barcodeData.format
+        }
+        if (matchedTracked != null) {
+            activeOverlay.onSingleCodeConfirmed(matchedTracked)
+        }
+        if (!config.continuousScan && config.singleCodeConfirmDelayMs > 0L) {
+            confirmDelayJob?.cancel()
+            confirmDelayJob = lifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
+                delay(config.singleCodeConfirmDelayMs)
+                onBarcodeResultListener?.invoke(barcodeData)
+            }
+        } else {
+            onBarcodeResultListener?.invoke(barcodeData)
+        }
+    }
+
+    private fun handleTapConfirmedBarcode(data: BarcodeData) {
+        feedbackManager.notifySuccess(activeConfig.playBeep, activeConfig.vibrate, this)
+        if (!activeConfig.continuousScan) {
+            activeAnalyzer?.pause()
+        }
+        onBarcodeResultListener?.invoke(data)
+    }
+
+    private fun enterMultiCodeFreeze(frameResult: BarcodeFrameResult) {
+        val mapped = mapFrameToOverlaySpace(frameResult) { item -> false }
+        if (mapped.size < 2) {
+            mapped.firstOrNull()?.data?.let { single ->
+                feedbackManager.notifySuccess(activeConfig.playBeep, activeConfig.vibrate, this)
+                onBarcodeResultListener?.invoke(single)
+            }
+            return
+        }
+        val snapshot = binding.zxingPreviewView.bitmap
+        if (snapshot != null) {
+            binding.zxingFrozenFrameView.setImageBitmap(snapshot)
+            binding.zxingFrozenFrameView.visibility = View.VISIBLE
+        }
+        _isMultiCodeFrozen.value = true
+        activeOverlay.onMultiBarcodesFrozen(
+            barcodes = mapped,
+            onSelect = { selectedData ->
+                feedbackManager.notifySuccess(activeConfig.playBeep, activeConfig.vibrate, this)
+                clearMultiCodeFreeze()
+                onBarcodeResultListener?.invoke(selectedData)
+            },
+            onRescan = {
+                resumeScanning()
+            },
+        )
+    }
+
+    private fun clearMultiCodeFreeze() {
+        _isMultiCodeFrozen.value = false
+        binding.zxingFrozenFrameView.visibility = View.GONE
+        binding.zxingFrozenFrameView.setImageDrawable(null)
+        activeOverlay.onClearFrozenSelection()
+    }
+
+    private fun mapFrameToOverlaySpace(
+        frameResult: BarcodeFrameResult,
+        isAlreadyScanned: (BarcodeData) -> Boolean,
+    ): List<TrackedBarcode> {
+        val viewWidth = binding.zxingPreviewView.width.toFloat()
+        val viewHeight = binding.zxingPreviewView.height.toFloat()
+        if (viewWidth <= 0f || viewHeight <= 0f) {
+            return emptyList()
+        }
+        return PreviewCoordinateMapper.mapFrameToTracked(
+            frameResult = frameResult,
+            viewWidth = viewWidth,
+            viewHeight = viewHeight,
+            scaleMode = PreviewCoordinateMapper.ScaleMode.FILL_CENTER,
+            minMarkerDistancePx = resources.displayMetrics.density * MIN_MARKER_GAP_DP,
+            isAlreadyScannedProvider = isAlreadyScanned,
+        )
+    }
+
     private fun attachLifecycleObserver(lifecycleOwner: LifecycleOwner) {
         val observer = object : DefaultLifecycleObserver {
             override fun onResume(owner: LifecycleOwner) {
-                binding.zxingOverlayView.resumeAnimation()
+                if (!_isMultiCodeFrozen.value) {
+                    activeOverlay.resumeAnimation()
+                }
             }
 
             override fun onPause(owner: LifecycleOwner) {
-                binding.zxingOverlayView.pauseAnimation()
+                activeOverlay.pauseAnimation()
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
@@ -224,6 +419,11 @@ class BarcodeScannerView @JvmOverloads constructor(
     }
 
     private fun unbindCurrentSession() {
+        confirmDelayJob?.cancel()
+        confirmDelayJob = null
+        clearMultiCodeFreeze()
+        _trackedBarcodes.value = emptyList()
+
         val owner = boundLifecycleOwner
         val observer = lifecycleObserver
         if (owner != null && observer != null) {
@@ -249,5 +449,6 @@ class BarcodeScannerView @JvmOverloads constructor(
 
     companion object {
         private const val TAG = "BarcodeScannerView"
+        private const val MIN_MARKER_GAP_DP = 54f
     }
 }

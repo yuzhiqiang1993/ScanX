@@ -2,6 +2,10 @@
 <resources>
     <string name="zxing_scan_title">扫一扫</string>
     <string name="zxing_scan_hint">将二维码 / 条形码放入框内，即可自动扫描</string>
+    <string name="zxing_ios_tracking_hint">对准二维码或条形码，轻触标点即可确认</string>
+    <string name="zxing_multi_code_hint">发现 %1$d 个码，轻触圆点选择</string>
+    <string name="zxing_rescan">重新扫描</string>
+    <string name="zxing_choose_barcode">请选择要识别的条码</string>
     <string name="zxing_flash_on">关闭手电筒</string>
     <string name="zxing_flash_off">手电筒</string>
     <string name="zxing_low_light_prompt">环境较暗，轻触照亮</string>

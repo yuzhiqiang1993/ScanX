@@ -2,6 +2,10 @@
 <resources>
     <string name="zxing_scan_title">Scan Code</string>
     <string name="zxing_scan_hint">Align QR code or barcode within the frame</string>
+    <string name="zxing_ios_tracking_hint">Point camera at a QR code or barcode</string>
+    <string name="zxing_multi_code_hint">Found %1$d codes, tap a marker to select</string>
+    <string name="zxing_rescan">Scan Again</string>
+    <string name="zxing_choose_barcode">Select a barcode</string>
     <string name="zxing_flash_on">Turn off flash</string>
     <string name="zxing_flash_off">Flashlight</string>
     <string name="zxing_low_light_prompt">Tap to turn on light</string>
