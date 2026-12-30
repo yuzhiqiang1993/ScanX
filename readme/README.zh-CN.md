@@ -34,15 +34,15 @@
 请在当前 Android 项目里帮我接入 ScanX 3.0（https://github.com/yuzhiqiang1993/ScanX ，原 yuzhiqiang1993/zxing 的 3.0 重构版）实现扫码/生码功能。
 
 【硬性要求】
-1. 只能使用 Maven Central 坐标 `com.xeonyu:scanx-*:3.0.0` 和包名 `com.yzq.scanx.*`。禁止使用废弃的 JitPack `com.github.yuzhiqiang1993:zxing`、`com.yzq.zxinglibrary`、`ZxingConfig` 或 `startActivityForResult`。
+1. 只能使用 Maven Central 坐标 `com.xeonyu:scanx-*:3.1.0` 和包名 `com.yzq.scanx.*`。禁止使用废弃的 JitPack `com.github.yuzhiqiang1993:zxing`、`com.yzq.zxinglibrary`、`ZxingConfig` 或 `startActivityForResult`。
 2. 动手前先看一遍项目的 Gradle 配置（`libs.versions.toml` 或 `build.gradle(.kts)`）、`minSdk`（要求 >= 24）以及目标页面是 View 还是 Jetpack Compose，按实际需要添加最小依赖：
    - UI 层按需选（都会自动传递 `scanx-core`）：
-     - View 页面：`com.xeonyu:scanx-view:3.0.0`
-     - Compose 页面：`com.xeonyu:scanx-compose:3.0.0`
-     - 只要生码、相册识图或无头相机：`com.xeonyu:scanx-core:3.0.0`
+     - View 页面：`com.xeonyu:scanx-view:3.1.0`
+     - Compose 页面：`com.xeonyu:scanx-compose:3.1.0`
+     - 只要生码、相册识图或无头相机：`com.xeonyu:scanx-core:3.1.0`
    - 解码引擎（推荐选一项，引入后 SPI 自动生效，不加则用内置 ZXing-Java）：
-     - 默认推荐：`com.xeonyu:scanx-zxingcpp:3.0.0`（优先级 200，C++20，16KB 对齐）
-     - 弱光/远距备选：`com.xeonyu:scanx-mlkit:3.0.0`（优先级 180，离线无需 GMS，带原生自动变焦）
+     - 默认推荐：`com.xeonyu:scanx-zxingcpp:3.1.0`（优先级 200，C++20，16KB 对齐）
+     - 弱光/远距备选：`com.xeonyu:scanx-mlkit:3.1.0`（优先级 180，离线无需 GMS，带原生自动变焦）
 3. 权限与混淆边界：
    - 所有模块已内置 `consumer-rules.pro`，不要重复写混淆规则；也不要给宿主 Manifest 塞存储或震动权限。
    - 用全屏 `ScanBarcodeContract` 启动 `CaptureActivity` 时，相机权限申请已内置，宿主不用再手写申请流程。
@@ -52,11 +52,11 @@
 
 【真实 API 速查】
 - 配置：`com.yzq.scanx.core.model.ScanConfig`（`ScanConfig.create { ... }` 或 `ScanConfig.Builder`）
-  - 常用项：`formats(BarcodeFormat.ALL / QR_ONLY / ONE_D / TWO_D)`、`fullScreenScan(Boolean)`、`continuousScan(Boolean)`、`deduplicationStrategy(ScanDeduplicationStrategy.Cooldown / DistinctInSession / UntilDisappeared / None)`、`interactionMode(ScanInteractionMode.AUTO_RETURN / TAP_TO_CONFIRM)`、`multiCodeSelectionEnabled(Boolean)`、`autoZoomEnabled(Boolean)`、`doubleTapZoomEnabled(Boolean)`、`resolutionMode(AnalysisResolutionMode.BALANCED / HIGH_ACCURACY)`、`oneDStableFrameCount(Int)`、`overlayStyle(ScanOverlayStyle)`、`decoderFactoryClassName(String?)`
-- 样式：`com.yzq.scanx.core.model.ScanOverlayStyle`（预设 `ScanOverlayPreset.MODERN_BEAM / CLASSIC_FRAME / IOS_TRACKING / MINIMAL`，快捷构造 `ScanOverlayStyle.iosTrackingPreset()`、`ScanOverlayStyle.oneDBarcodePreset()`）
+  - 常用项：`formats(BarcodeFormat.ALL / QR_ONLY / ONE_D / TWO_D)`、`fullScreenScan(Boolean)`、`continuousScan(Boolean)`、`deduplicationStrategy(ScanDeduplicationStrategy.Cooldown / DistinctInSession / UntilDisappeared / None)`、`interactionMode(ScanInteractionMode.AUTO_RETURN / TAP_TO_CONFIRM)`、`multiCodeSelectionEnabled(Boolean)`、`autoZoomEnabled(Boolean)`、`doubleTapZoomEnabled(Boolean)`、`resolutionMode(AnalysisResolutionMode.BALANCED / HIGH_ACCURACY)`、`lensFacing(CameraLensFacing.BACK / FRONT)`、`oneDStableFrameCount(Int)`、`overlayStyle(ScanOverlayStyle)`、`decoderFactoryClassName(String?)`
+- 样式：`com.yzq.scanx.core.model.ScanOverlayStyle`（预设 `ScanOverlayPreset.MODERN_BEAM / GRID_BEAM / CLASSIC_FRAME / IOS_TRACKING / MINIMAL`，快捷构造 `ScanOverlayStyle.iosTrackingPreset()`、`ScanOverlayStyle.oneDBarcodePreset()`、`ScanOverlayStyle.gridScanPreset()`）
 - 全屏契约：`com.yzq.scanx.view.ScanBarcodeContract` -> 返回 `com.yzq.scanx.core.model.ScanResult`（`Success(data: BarcodeData)` / `Cancelled` / `Error(error: ScanError)`）
-- View 内嵌：`com.yzq.scanx.view.BarcodeScannerView`，调用 `bindToLifecycle(lifecycleOwner, config, decoder, onResult)`；提供 `setCustomOverlay(view)`、`toggleTorch()`、`pauseScanning()`、`resumeScanning()`、`resetDeduplication()`、`cameraState`、`trackedBarcodes`、`isMultiCodeFrozen`
-- View 全屏扩展：继承 `open class com.yzq.scanx.view.CaptureActivity`（Manifest 里记得配 `android:theme="@style/ScanXTheme.Capture"`），可重写 `onCreateScanConfig`、`onCreateCustomOverlay`、`onBarcodeConfirmed`、`onGalleryMultiBarcodesDecoded`
+- View 内嵌：`com.yzq.scanx.view.BarcodeScannerView`，调用 `bindToLifecycle(lifecycleOwner, config, decoder, onResult)`；提供 `setCustomOverlay(view)`、`toggleTorch()`、`pauseScanning()`、`resumeScanning()`、`resetDeduplication()`、`capturePreviewSnapshot()`、`cameraState`、`trackedBarcodes`、`isMultiCodeFrozen`
+- View 全屏扩展：继承 `open class com.yzq.scanx.view.CaptureActivity`（Manifest 里记得配 `android:theme="@style/ScanXTheme.Capture"`），可重写 `onCreateScanConfig`、`onCreateCustomOverlay`、`onCreateBottomExtensionView`、`onBarcodeConfirmed`、`onGalleryMultiBarcodesDecoded`
 - Compose 内嵌：`com.yzq.scanx.compose.BarcodeScanner(onBarcodeDetected, modifier, state = rememberBarcodeScannerState(), config, decoder, onError, overlay = { DefaultScannerOverlay() })`；`overlay` 的 `ScannerOverlayScope` 直接暴露 `scannerState`、`cameraState`、`config`、`trackedBarcodes`、`frozenBarcodes`、`focusIndicator`、`onSelectBarcode`、`onRescan`、`onFramingRectChanged`
 - 图片识图：`com.yzq.scanx.core.decoder.ImageBarcodeDecoder` -> `suspend fun decode / decodeAll(context, uri)`、`decodeBitmap / decodeBitmapAll(bitmap)`
 - 语义解析：`com.yzq.scanx.core.decoder.BarcodeContentParser.parse(content)` -> `ParsedBarcodeContent`（`Url` / `Wifi` / `Email` / `Phone` / `Sms` / `Geo` / `Contact` / `PlainText`）
@@ -112,11 +112,11 @@
 
 | 模块 | 坐标 | 负责什么 |
 | :--- | :--- | :--- |
-| `scanx-core` | `com.xeonyu:scanx-core:3.0.0` | 核心底座：CameraX 封装、自动变焦、去重、SPI 注册中心、内置 ZXing-Java、图片识图、语义解析、生码 |
-| `scanx-view` | `com.xeonyu:scanx-view:3.0.0` | View 体系：`open class CaptureActivity`、`ScanBarcodeContract`、`BarcodeScannerView`、`ScannerOverlay`（传递 `scanx-core`） |
-| `scanx-compose` | `com.xeonyu:scanx-compose:3.0.0` | Compose 体系：`BarcodeScanner`、`ScannerOverlayScope` 与可拆分拼装的 4 个覆盖层（传递 `scanx-core`） |
-| `scanx-zxingcpp` | `com.xeonyu:scanx-zxingcpp:3.0.0` | C++20 原生引擎，基于官方 `io.github.zxing-cpp:android` |
-| `scanx-mlkit` | `com.xeonyu:scanx-mlkit:3.0.0` | 离线 Bundled Google ML Kit 引擎 |
+| `scanx-core` | `com.xeonyu:scanx-core:3.1.0` | 核心底座：CameraX 封装、自动变焦、去重、SPI 注册中心、内置 ZXing-Java、图片识图、语义解析、生码 |
+| `scanx-view` | `com.xeonyu:scanx-view:3.1.0` | View 体系：`open class CaptureActivity`、`ScanBarcodeContract`、`BarcodeScannerView`、`ScannerOverlay`（传递 `scanx-core`） |
+| `scanx-compose` | `com.xeonyu:scanx-compose:3.1.0` | Compose 体系：`BarcodeScanner`、`ScannerOverlayScope` 与可拆分拼装的 4 个覆盖层（传递 `scanx-core`） |
+| `scanx-zxingcpp` | `com.xeonyu:scanx-zxingcpp:3.1.0` | C++20 原生引擎，基于官方 `io.github.zxing-cpp:android` |
+| `scanx-mlkit` | `com.xeonyu:scanx-mlkit:3.1.0` | 离线 Bundled Google ML Kit 引擎 |
 
 ### 三个引擎的取舍
 
@@ -132,7 +132,7 @@
 
 ```kotlin
 dependencies {
-    val scanxVersion = "3.0.0"
+    val scanxVersion = "3.1.0"
 
     // 1. UI 层按需选（会自动传递 scanx-core）
     implementation("com.xeonyu:scanx-view:$scanxVersion")
@@ -148,7 +148,7 @@ Version Catalog（`gradle/libs.versions.toml`）：
 
 ```toml
 [versions]
-scanx = "3.0.0"
+scanx = "3.1.0"
 
 [libraries]
 scanx-core = { group = "com.xeonyu", name = "scanx-core", version.ref = "scanx" }
@@ -291,7 +291,7 @@ val barcode: Result<Bitmap> = QrCodeGenerator.generateBarcode(
 | 想要什么改动 | View 写法 | Compose 写法 |
 | :--- | :--- | :--- |
 | **L1 配色与预设** | `ScanOverlayPreset` + `ScanOverlayStyle.Builder` | 同左 |
-| **L2 钩子与插槽** | 继承 `open class CaptureActivity`，重写 `onCreateScanConfig` / `onCreateCustomOverlay` / `onBarcodeConfirmed` / `onGalleryMultiBarcodesDecoded` | `BarcodeScanner(overlay = { DefaultScannerOverlay(); ... })` |
+| **L2 钩子与插槽** | 继承 `open class CaptureActivity`，重写 `onCreateScanConfig` / `onCreateCustomOverlay` / `onCreateBottomExtensionView` / `onBarcodeConfirmed` / `onGalleryMultiBarcodesDecoded` | `BarcodeScanner(overlay = { DefaultScannerOverlay(); ... })` |
 | **L3 换掉整个覆盖层** | 实现 `ScannerOverlay` 调 `scannerView.setCustomOverlay(view)` | 在 `overlay` 插槽里自由组合子图层或全部自绘 |
 | **L4 无头核心引擎** | 只引 `scanx-core`，组合 `CameraSessionController` + `BarcodeFrameAnalyzer` | 同左 |
 
@@ -322,6 +322,7 @@ class CustomCaptureActivity : CaptureActivity() {
 | `doubleTapZoomEnabled` | `true` | 是否允许双击预览在 1x / 2x 之间切换 |
 | `stableFrameCount` / `oneDStableFrameCount` | `1` / `2` | 二维码与一维码连续一致确认帧数 |
 | `resolutionMode` | `BALANCED` | `BALANCED`（720p）/ `HIGH_ACCURACY`（1080p） |
+| `lensFacing` | `BACK` | `CameraLensFacing.BACK`（后置）或 `FRONT`（前置，自动水平镜像对齐坐标） |
 | `showAlbum` / `showFlashlight` | `true` / `true` | 默认扫码页是否显示相册与手电筒按钮 |
 | `autoPromptFlashlightInLowLight` | `true` | 暗光时提示开灯（默认亮度阈值 `55`） |
 | `playBeep` / `vibrate` | `true` / `true` | 静音感知提示音与无权限触觉反馈 |

@@ -34,15 +34,15 @@ Paste the prompt below into any AI coding assistant (Antigravity, Claude Code, C
 Please integrate ScanX 3.0 (https://github.com/yuzhiqiang1993/ScanX, the 3.0 rewrite of yuzhiqiang1993/zxing) into this Android project for barcode/QR scanning or generation.
 
 Hard rules:
-1. Use ONLY Maven Central coordinates `com.xeonyu:scanx-*:3.0.0` and package `com.yzq.scanx.*`. Never use deprecated JitPack `com.github.yuzhiqiang1993:zxing`, `com.yzq.zxinglibrary`, `ZxingConfig`, or `startActivityForResult`.
+1. Use ONLY Maven Central coordinates `com.xeonyu:scanx-*:3.1.0` and package `com.yzq.scanx.*`. Never use deprecated JitPack `com.github.yuzhiqiang1993:zxing`, `com.yzq.zxinglibrary`, `ZxingConfig`, or `startActivityForResult`.
 2. Inspect this project's Gradle setup (`libs.versions.toml` or `build.gradle(.kts)`), `minSdk` (requires >= 24), and whether the target screen uses View or Jetpack Compose first, then add minimal dependencies:
    - UI module (transitively includes `scanx-core`):
-     - View: `com.xeonyu:scanx-view:3.0.0`
-     - Compose: `com.xeonyu:scanx-compose:3.0.0`
-     - Headless / image decoding / QR generation only: `com.xeonyu:scanx-core:3.0.0`
+     - View: `com.xeonyu:scanx-view:3.1.0`
+     - Compose: `com.xeonyu:scanx-compose:3.1.0`
+     - Headless / image decoding / QR generation only: `com.xeonyu:scanx-core:3.1.0`
    - Engine module (optional; discovered automatically via SPI; omitting falls back to built-in pure-Java ZXing):
-     - Recommended: `com.xeonyu:scanx-zxingcpp:3.0.0` (priority 200, C++20, 16KB page-aligned)
-     - Low-light / distant codes: `com.xeonyu:scanx-mlkit:3.0.0` (priority 180, offline bundled, no GMS required, native auto-zoom)
+     - Recommended: `com.xeonyu:scanx-zxingcpp:3.1.0` (priority 200, C++20, 16KB page-aligned)
+     - Low-light / distant codes: `com.xeonyu:scanx-mlkit:3.1.0` (priority 180, offline bundled, no GMS required, native auto-zoom)
 3. Permissions & R8:
    - Consumer ProGuard/R8 rules are bundled in every AAR; do not add redundant keep rules, and never add storage or vibrate permissions to the host manifest.
    - Full-screen `ScanBarcodeContract` -> `CaptureActivity` already handles `CAMERA` permission requests and denied-settings prompts internally.
@@ -52,11 +52,11 @@ Hard rules:
 
 Exact 3.0 API reference:
 - Config: `com.yzq.scanx.core.model.ScanConfig` (`ScanConfig.create { ... }` or `ScanConfig.Builder`)
-  - Key options: `formats(BarcodeFormat.ALL / QR_ONLY / ONE_D / TWO_D)`, `fullScreenScan(Boolean)`, `continuousScan(Boolean)`, `deduplicationStrategy(ScanDeduplicationStrategy.Cooldown / DistinctInSession / UntilDisappeared / None)`, `interactionMode(ScanInteractionMode.AUTO_RETURN / TAP_TO_CONFIRM)`, `multiCodeSelectionEnabled(Boolean)`, `autoZoomEnabled(Boolean)`, `doubleTapZoomEnabled(Boolean)`, `resolutionMode(AnalysisResolutionMode.BALANCED / HIGH_ACCURACY)`, `oneDStableFrameCount(Int)`, `overlayStyle(ScanOverlayStyle)`, `decoderFactoryClassName(String?)`
-- Style: `com.yzq.scanx.core.model.ScanOverlayStyle` (`ScanOverlayPreset.MODERN_BEAM / CLASSIC_FRAME / IOS_TRACKING / MINIMAL`; presets `ScanOverlayStyle.iosTrackingPreset()`, `ScanOverlayStyle.oneDBarcodePreset()`)
+  - Key options: `formats(BarcodeFormat.ALL / QR_ONLY / ONE_D / TWO_D)`, `fullScreenScan(Boolean)`, `continuousScan(Boolean)`, `deduplicationStrategy(ScanDeduplicationStrategy.Cooldown / DistinctInSession / UntilDisappeared / None)`, `interactionMode(ScanInteractionMode.AUTO_RETURN / TAP_TO_CONFIRM)`, `multiCodeSelectionEnabled(Boolean)`, `autoZoomEnabled(Boolean)`, `doubleTapZoomEnabled(Boolean)`, `resolutionMode(AnalysisResolutionMode.BALANCED / HIGH_ACCURACY)`, `lensFacing(CameraLensFacing.BACK / FRONT)`, `oneDStableFrameCount(Int)`, `overlayStyle(ScanOverlayStyle)`, `decoderFactoryClassName(String?)`
+- Style: `com.yzq.scanx.core.model.ScanOverlayStyle` (`ScanOverlayPreset.MODERN_BEAM / GRID_BEAM / CLASSIC_FRAME / IOS_TRACKING / MINIMAL`; presets `ScanOverlayStyle.iosTrackingPreset()`, `ScanOverlayStyle.oneDBarcodePreset()`, `ScanOverlayStyle.gridScanPreset()`)
 - Full-screen contract: `com.yzq.scanx.view.ScanBarcodeContract` -> `com.yzq.scanx.core.model.ScanResult` (`Success(data: BarcodeData)` / `Cancelled` / `Error(error: ScanError)`)
-- View embedded: `com.yzq.scanx.view.BarcodeScannerView` (`bindToLifecycle(lifecycleOwner, config, decoder, onResult)`, `setCustomOverlay(view)`, `toggleTorch()`, `pauseScanning()`, `resumeScanning()`, `resetDeduplication()`, `cameraState`, `trackedBarcodes`, `isMultiCodeFrozen`)
-- View subclassing: `open class com.yzq.scanx.view.CaptureActivity` (set `android:theme="@style/ScanXTheme.Capture"` in manifest; override `onCreateScanConfig`, `onCreateCustomOverlay`, `onBarcodeConfirmed`, `onGalleryMultiBarcodesDecoded`)
+- View embedded: `com.yzq.scanx.view.BarcodeScannerView` (`bindToLifecycle(lifecycleOwner, config, decoder, onResult)`, `setCustomOverlay(view)`, `toggleTorch()`, `pauseScanning()`, `resumeScanning()`, `resetDeduplication()`, `capturePreviewSnapshot()`, `cameraState`, `trackedBarcodes`, `isMultiCodeFrozen`)
+- View subclassing: `open class com.yzq.scanx.view.CaptureActivity` (set `android:theme="@style/ScanXTheme.Capture"` in manifest; override `onCreateScanConfig`, `onCreateCustomOverlay`, `onCreateBottomExtensionView`, `onBarcodeConfirmed`, `onGalleryMultiBarcodesDecoded`)
 - Compose native: `com.yzq.scanx.compose.BarcodeScanner(onBarcodeDetected, modifier, state = rememberBarcodeScannerState(), config, decoder, onError, overlay = { DefaultScannerOverlay() })` where `ScannerOverlayScope` exposes `scannerState`, `cameraState`, `config`, `trackedBarcodes`, `frozenBarcodes`, `focusIndicator`, `onSelectBarcode`, `onRescan`, `onFramingRectChanged`
 - Image decoding: `com.yzq.scanx.core.decoder.ImageBarcodeDecoder` (`decode` / `decodeAll(context, uri)`, `decodeBitmap` / `decodeBitmapAll(bitmap)`)
 - Semantic parser: `com.yzq.scanx.core.decoder.BarcodeContentParser.parse(content)` -> `ParsedBarcodeContent` (`Url` / `Wifi` / `Email` / `Phone` / `Sms` / `Geo` / `Contact` / `PlainText`)
@@ -106,11 +106,11 @@ All artifacts publish to Maven Central under group `com.xeonyu` with root packag
 
 | Module | Maven Central Coordinate | Responsibility |
 | :--- | :--- | :--- |
-| `scanx-core` | `com.xeonyu:scanx-core:3.0.0` | CameraX pipeline, auto-zoom, deduplicator, SPI registry, pure-Java ZXing fallback, gallery decoding, semantic parser, QR/barcode generation |
-| `scanx-view` | `com.xeonyu:scanx-view:3.0.0` | `open class CaptureActivity`, `ScanBarcodeContract`, `BarcodeScannerView`, `ScanOverlayView`, `ScannerOverlay` (transitively brings `scanx-core`) |
-| `scanx-compose` | `com.xeonyu:scanx-compose:3.0.0` | Native Compose `BarcodeScanner`, `ScannerOverlayScope`, and composable overlay layers (transitively brings `scanx-core`) |
-| `scanx-zxingcpp` | `com.xeonyu:scanx-zxingcpp:3.0.0` | Recommended C++20 native engine backed by `io.github.zxing-cpp:android` |
-| `scanx-mlkit` | `com.xeonyu:scanx-mlkit:3.0.0` | Offline bundled Google ML Kit barcode engine |
+| `scanx-core` | `com.xeonyu:scanx-core:3.1.0` | CameraX pipeline, auto-zoom, deduplicator, SPI registry, pure-Java ZXing fallback, gallery decoding, semantic parser, QR/barcode generation |
+| `scanx-view` | `com.xeonyu:scanx-view:3.1.0` | `open class CaptureActivity`, `ScanBarcodeContract`, `BarcodeScannerView`, `ScanOverlayView`, `ScannerOverlay` (transitively brings `scanx-core`) |
+| `scanx-compose` | `com.xeonyu:scanx-compose:3.1.0` | Native Compose `BarcodeScanner`, `ScannerOverlayScope`, and composable overlay layers (transitively brings `scanx-core`) |
+| `scanx-zxingcpp` | `com.xeonyu:scanx-zxingcpp:3.1.0` | Recommended C++20 native engine backed by `io.github.zxing-cpp:android` |
+| `scanx-mlkit` | `com.xeonyu:scanx-mlkit:3.1.0` | Offline bundled Google ML Kit barcode engine |
 
 ### Choosing a Decoding Engine
 
@@ -126,7 +126,7 @@ All artifacts publish to Maven Central under group `com.xeonyu` with root packag
 
 ```kotlin
 dependencies {
-    val scanxVersion = "3.0.0"
+    val scanxVersion = "3.1.0"
 
     // 1. UI layer (pick View, Compose, or both—includes scanx-core automatically)
     implementation("com.xeonyu:scanx-view:$scanxVersion")
@@ -142,7 +142,7 @@ Version Catalog (`gradle/libs.versions.toml`):
 
 ```toml
 [versions]
-scanx = "3.0.0"
+scanx = "3.1.0"
 
 [libraries]
 scanx-core = { group = "com.xeonyu", name = "scanx-core", version.ref = "scanx" }
@@ -309,8 +309,8 @@ val code128: Result<Bitmap> = QrCodeGenerator.generateBarcode(
 
 | Level | View API | Compose API | Use Case |
 | :--- | :--- | :--- | :--- |
-| **L1 · Style & Presets** | `ScanOverlayPreset` + `ScanOverlayStyle.Builder` | Same | Brand colors, corner radius, modern beam / classic / iOS / wide 1D presets |
-| **L2 · Hooks & Slots** | Subclass `open class CaptureActivity` (`onCreateScanConfig`, `onCreateCustomOverlay`, `onBarcodeConfirmed`, `onGalleryMultiBarcodesDecoded`) | `BarcodeScanner(overlay = { DefaultScannerOverlay(); ... })` | Keep built-in scan flow while adding custom HUD or intercepting results |
+| **L1 · Style & Presets** | `ScanOverlayPreset` + `ScanOverlayStyle.Builder` | Same | Brand colors, corner radius, modern beam / grid beam / classic / iOS / wide 1D presets |
+| **L2 · Hooks & Slots** | Subclass `open class CaptureActivity` (`onCreateScanConfig`, `onCreateCustomOverlay`, `onCreateBottomExtensionView`, `onBarcodeConfirmed`, `onGalleryMultiBarcodesDecoded`) | `BarcodeScanner(overlay = { DefaultScannerOverlay(); ... })` | Keep built-in scan flow while adding custom bottom views, HUD, or intercepting results |
 | **L3 · Replace Overlay** | Implement `ScannerOverlay` and call `scannerView.setCustomOverlay(view)` | Compose `overlay = { ... }` mixing built-in layers or drawing from scratch | Fully bespoke viewfinder, tracking animations, and multi-code picker |
 | **L4 · Headless Core** | Depend on `scanx-core` only (`CameraSessionController` + `BarcodeFrameAnalyzer`) | Same | Bring your own camera UI while reusing decoding, coordinate mapping, auto-zoom & dedup |
 
@@ -341,6 +341,7 @@ Explore runnable routes in the sample app: [MultiCodeScanActivity](app/src/main/
 | `doubleTapZoomEnabled` | `true` | Toggle `1x / 2x` zoom on double-tap |
 | `stableFrameCount` / `oneDStableFrameCount` | `1` / `2` | Consecutive identical frames required before confirming 2D / 1D codes |
 | `resolutionMode` | `BALANCED` | `BALANCED` (720p) or `HIGH_ACCURACY` (1080p) |
+| `lensFacing` | `BACK` | `CameraLensFacing.BACK` or `FRONT` (with automatic horizontal mirror alignment) |
 | `showAlbum` / `showFlashlight` | `true` / `true` | Show gallery & torch controls in default `CaptureActivity` |
 | `autoPromptFlashlightInLowLight` | `true` | Prompt torch button when frame average luma drops below `55` |
 | `playBeep` / `vibrate` | `true` / `true` | Ringer-aware beep & permissionless haptic feedback |
