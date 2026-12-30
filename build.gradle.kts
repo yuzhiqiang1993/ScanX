@@ -14,11 +14,11 @@ plugins {
 }
 
 val libraryModules = setOf(
-    "zxing-core",
-    "zxing-view",
-    "zxing-compose",
-    "zxing-zxingcpp",
-    "zxing-mlkit",
+    "scanx-core",
+    "scanx-view",
+    "scanx-compose",
+    "scanx-zxingcpp",
+    "scanx-mlkit",
 )
 
 subprojects {
@@ -68,16 +68,17 @@ subprojects {
                 pom {
                     name.set(project.name)
                     description.set(
-                        project.description ?: "Modern Android barcode scanning and generation library"
+                        project.description ?: "ScanX: modern Android multi-engine barcode scanning and generation library"
                     )
                 }
 
                 publishToMavenCentral()
 
+                val isSnapshot = versionName.endsWith("SNAPSHOT", ignoreCase = true)
                 val hasSigningConfig = providers.gradleProperty("signingInMemoryKey").isPresent ||
                     providers.gradleProperty("signing.keyId").isPresent ||
                     providers.gradleProperty("signing.gnupg.keyName").isPresent
-                if (hasSigningConfig) {
+                if (!isSnapshot && hasSigningConfig) {
                     signAllPublications()
                 }
             }

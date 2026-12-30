@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.yzq.zxing.sample"
+    namespace = "com.yzq.scanx.sample"
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "com.yzq.zxing"
+        applicationId = "com.yzq.scanx.sample"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 300
@@ -42,11 +42,11 @@ android {
 }
 
 dependencies {
-    implementation(project(":zxing-core"))
-    implementation(project(":zxing-view"))
-    implementation(project(":zxing-compose"))
-    implementation(project(":zxing-zxingcpp"))
-    implementation(project(":zxing-mlkit"))
+    implementation(project(":scanx-core"))
+    implementation(project(":scanx-view"))
+    implementation(project(":scanx-compose"))
+    implementation(project(":scanx-zxingcpp"))
+    implementation(project(":scanx-mlkit"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)

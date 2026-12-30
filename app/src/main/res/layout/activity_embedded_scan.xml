@@ -13,7 +13,7 @@
         app:navigationContentDescription="@string/sample_back"
         app:title="@string/sample_embedded_title" />
 
-    <com.yzq.zxing.view.BarcodeScannerView
+    <com.yzq.scanx.view.BarcodeScannerView
         android:id="@+id/embeddedScannerView"
         android:layout_width="match_parent"
         android:layout_height="0dp"

@@ -14,13 +14,13 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "zxing"
+rootProject.name = "ScanX"
 
 include(
-    ":zxing-core",
-    ":zxing-view",
-    ":zxing-compose",
-    ":zxing-zxingcpp",
-    ":zxing-mlkit",
+    ":scanx-core",
+    ":scanx-view",
+    ":scanx-compose",
+    ":scanx-zxingcpp",
+    ":scanx-mlkit",
     ":app",
 )

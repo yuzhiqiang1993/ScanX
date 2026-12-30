@@ -33,6 +33,6 @@
         <activity
             android:name=".CustomStyledCaptureActivity"
             android:exported="false"
-            android:theme="@style/ZxingTheme.Capture" />
+            android:theme="@style/ScanXTheme.Capture" />
     </application>
 </manifest>
