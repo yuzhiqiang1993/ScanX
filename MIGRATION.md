@@ -33,7 +33,7 @@
 | 配置对象 | `ZxingConfig`（`Serializable`） | `ScanConfig`（`Parcelable`，支持 `ScanConfig.create { ... }` DSL 与 `ScanConfig.Builder`） |
 | 结果获取 | `data.getStringExtra(Constant.CODED_CONTENT)` | `when (result) { is ScanResult.Success -> result.data.content }`（同时提供 `format`、`rawBytes`、`source`、`cornerPoints`） |
 | Fragment 扫码 | 需要宿主 Activity 重写 `onActivityResult` 手动转发 | Fragment 内直接 `registerForActivityResult(ScanBarcodeContract())`，零转发 |
-| 样式定制 | `config.setReactColor(R.color.xxx)`（仅支持 ColorRes） | `ScanOverlayStyle(cornerColor = ..., scanLineColor = ..., frameBorderColor = ...)`（ColorInt，支持边框/比例/位置/提示文案） |
-| 内嵌扫码 | 必须拷贝源码改 `CaptureActivity` | 直接在 XML 放 `BarcodeScannerView` 或在 Compose 放 `BarcodeScanner` |
-| 相册识图 | `ImageUtil.getImageAbsolutePath` + `DecodeImgThread` | `ImageBarcodeDecoder.decode(context, uri)`（原生 `ContentResolver` + 协程异步） |
+| 样式与 UI 定制 | `config.setReactColor(R.color.xxx)`（仅支持 ColorRes），改 UI 只能拷源码 | `ScanOverlayStyle`（4 套预设/圆角/一维码宽框/iOS 贴附）+ 继承 `open class CaptureActivity` 钩子 + View `ScannerOverlay` / Compose `ScannerOverlayScope` |
+| 内嵌扫码 | 必须拷贝源码改 `CaptureActivity` | 直接在 XML 放 `BarcodeScannerView` 或在 Compose 放 `BarcodeScanner`（均支持连续扫码去重与实时贴附追踪） |
+| 相册识图 | `ImageUtil.getImageAbsolutePath` + `DecodeImgThread` | `ImageBarcodeDecoder.decode` / `decodeAll(context, uri)`（原生 `ContentResolver` + 协程异步 + 单图多码） |
 | 生成二维码 | `CodeCreator.createQRCode(content, w, h, logo)` | `QrCodeGenerator.generateQrCode(content, QrCodeOptions(...))`（返回 `Result<Bitmap>`，默认保留安全静区，支持 `generateBarcode`） |
