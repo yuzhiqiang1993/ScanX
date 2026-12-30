@@ -10,8 +10,10 @@
         android:id="@+id/embeddedToolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
+        android:background="@color/sample_surface"
         app:navigationContentDescription="@string/sample_back"
-        app:title="@string/sample_embedded_title" />
+        app:title="@string/sample_embedded_title"
+        app:titleTextColor="@color/sample_text_primary" />
 
     <com.yzq.scanx.view.BarcodeScannerView
         android:id="@+id/embeddedScannerView"
@@ -23,9 +25,9 @@
         android:id="@+id/embeddedBottomPanel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/sample_card"
+        android:background="@color/sample_surface"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="16dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -34,58 +36,61 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnEmbeddedDedup"
-                style="@style/Widget.Material3.Button.TonalButton"
+                style="@style/SampleSubtleButton"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginEnd="4dp"
+                android:layout_height="42dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:text="@string/sample_dedup_cooldown"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnEmbeddedResetDedup"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/SampleSubtleButton"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginStart="4dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:text="@string/sample_reset_dedup"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnEmbeddedTorch"
-                style="@style/Widget.Material3.Button.TonalButton"
+                style="@style/SampleSubtleButton"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginEnd="4dp"
+                android:layout_height="42dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:text="@string/sample_torch"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnEmbeddedToggleScan"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/SampleSubtleButton"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginStart="4dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:text="@string/sample_pause"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/tvEmbeddedLog"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_sample_subtle_panel"
+            android:lineSpacingMultiplier="1.35"
             android:maxLines="4"
+            android:padding="12dp"
             android:text="@string/sample_result_empty"
             android:textColor="@color/sample_text_secondary"
             android:textSize="13sp" />

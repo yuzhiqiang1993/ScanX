@@ -19,6 +19,9 @@ class ScanDemoFragment : Fragment() {
     private var _binding: FragmentScanDemoBinding? = null
 
     private val scanLauncher = registerForActivityResult(ScanBarcodeContract()) { result ->
+        if (!isAdded) {
+            return@registerForActivityResult
+        }
         val currentBinding = _binding ?: return@registerForActivityResult
         when (result) {
             is ScanResult.Success -> {

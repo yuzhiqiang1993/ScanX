@@ -70,6 +70,7 @@ class EmbeddedViewScanActivity : AppCompatActivity() {
 
     private fun initViews() {
         binding.embeddedToolbar.setNavigationIcon(com.yzq.scanx.view.R.drawable.scanx_ic_back)
+        binding.embeddedToolbar.setNavigationIconTint(getColor(R.color.sample_text_primary))
         binding.embeddedToolbar.setNavigationOnClickListener { clickedView ->
             finish()
         }

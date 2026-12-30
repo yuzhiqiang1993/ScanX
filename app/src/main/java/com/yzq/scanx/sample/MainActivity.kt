@@ -1,66 +1,40 @@
 package com.yzq.scanx.sample
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
-import android.util.Log
-import android.view.View
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
-import androidx.core.graphics.createBitmap
+import androidx.core.content.getSystemService
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import com.yzq.scanx.core.decoder.BarcodeContentParser
-import com.yzq.scanx.core.decoder.BarcodeDecoderRegistry
-import com.yzq.scanx.core.decoder.ImageBarcodeDecoder
-import com.yzq.scanx.core.decoder.ZxingJavaDecoderFactory
-import com.yzq.scanx.core.encode.BarcodeOptions
-import com.yzq.scanx.core.encode.QrCodeGenerator
-import com.yzq.scanx.core.encode.QrCodeOptions
-import com.yzq.scanx.core.model.AnalysisResolutionMode
+import androidx.lifecycle.repeatOnLifecycle
 import com.yzq.scanx.core.model.BarcodeData
-import com.yzq.scanx.core.model.BarcodeFormat
-import com.yzq.scanx.core.model.ParsedBarcodeContent
-import com.yzq.scanx.core.model.ScanConfig
-import com.yzq.scanx.core.model.ScanInteractionMode
-import com.yzq.scanx.core.model.ScanOverlayPreset
-import com.yzq.scanx.core.model.ScanOverlayStyle
-import com.yzq.scanx.core.model.ScanResult
-import com.yzq.scanx.mlkit.MlKitDecoderFactory
 import com.yzq.scanx.sample.databinding.ActivityMainBinding
 import com.yzq.scanx.view.CaptureActivity
 import com.yzq.scanx.view.ScanBarcodeContract
-import com.yzq.scanx.zxingcpp.ZxingCppDecoderFactory
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
- * ScanX 3.0 综合示例主页
- *
- * 覆盖：三解码引擎热切换、4 套视觉预设与 iOS 贴附确认、一维码宽框模式、远距离自动变焦、
- * 多码同屏选择、完全自定义覆盖层、Compose 原生扫码、内嵌 View 连续去重扫码与生码/多码回环验证。
+ * ScanX 3.0 综合示例首页（单向状态驱动，仅负责事件派发与状态渲染）
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private var selectedFactoryClassName: String = ZxingCppDecoderFactory::class.java.name
-    private var selectedPresetIndex: Int = PRESET_MODERN
-    private var generatedBitmap: Bitmap? = null
+    private val viewModel: MainViewModel by viewModels()
 
     private val scanLauncher = registerForActivityResult(ScanBarcodeContract()) { result ->
-        renderScanResult(result)
+        viewModel.onScanResult(result)
     }
 
     private val customUiLauncher = registerForActivityResult(
@@ -70,7 +44,7 @@ class MainActivity : AppCompatActivity() {
             IntentCompat.getParcelableExtra(intent, CaptureActivity.EXTRA_BARCODE_DATA, BarcodeData::class.java)
         }
         if (activityResult.resultCode == RESULT_OK && data != null) {
-            showBarcodeData(data, selectedEngineLabel())
+            viewModel.onCustomBarcodeConfirmed(data)
         }
     }
 
@@ -78,7 +52,7 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
-            decodeGalleryImage(uri)
+            viewModel.decodeGalleryImage(applicationContext, uri)
         }
     }
 
@@ -89,14 +63,8 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         applyWindowInsets()
-        initSelectors()
-        initScanEntries()
-        initGeneratorEntries()
-    }
-
-    override fun onDestroy() {
-        generatedBitmap = null
-        super.onDestroy()
+        bindControls()
+        observeStateAndEffects()
     }
 
     private fun applyWindowInsets() {
@@ -112,52 +80,73 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun initSelectors() {
-        binding.engineChipGroup.setOnCheckedStateChangeListener { group, checkedIds ->
-            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
-            selectedFactoryClassName = when (checkedId) {
-                R.id.chipMlKit -> MlKitDecoderFactory::class.java.name
-                R.id.chipZxingJava -> ZxingJavaDecoderFactory::class.java.name
-                else -> ZxingCppDecoderFactory::class.java.name
-            }
-        }
-        binding.presetChipGroup.setOnCheckedStateChangeListener { group, checkedIds ->
-            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
-            selectedPresetIndex = when (checkedId) {
-                R.id.chipPresetIos -> PRESET_IOS
-                R.id.chipPreset1D -> PRESET_ONE_D
-                R.id.chipPresetClassic -> PRESET_CLASSIC
-                else -> PRESET_MODERN
-            }
+    private fun bindControls() {
+        bindSelectors()
+        bindScanEntries()
+        bindGeneratorEntries()
+        binding.btnCopyResult.setOnClickListener { clickedView ->
+            copyLatestResult()
         }
     }
 
-    private fun initScanEntries() {
+    private fun bindSelectors() {
+        binding.engineChipGroup.setOnCheckedStateChangeListener { group, checkedIds ->
+            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+            val option = when (checkedId) {
+                R.id.chipMlKit -> MainUiState.EngineOption.ML_KIT
+                R.id.chipZxingJava -> MainUiState.EngineOption.ZXING_JAVA
+                else -> MainUiState.EngineOption.ZXING_CPP
+            }
+            viewModel.selectEngine(option)
+        }
+        binding.presetChipGroup.setOnCheckedStateChangeListener { group, checkedIds ->
+            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+            val option = when (checkedId) {
+                R.id.chipPresetIos -> MainUiState.PresetOption.IOS
+                R.id.chipPreset1D -> MainUiState.PresetOption.ONE_D
+                R.id.chipPresetClassic -> MainUiState.PresetOption.CLASSIC
+                else -> MainUiState.PresetOption.MODERN
+            }
+            viewModel.selectPreset(option)
+        }
+        binding.fullScreenSwitch.setOnCheckedChangeListener { button, isChecked ->
+            viewModel.setFullScreenScan(isChecked)
+        }
+        binding.autoZoomSwitch.setOnCheckedChangeListener { button, isChecked ->
+            viewModel.setAutoZoomEnabled(isChecked)
+        }
+        binding.multiCodeSwitch.setOnCheckedChangeListener { button, isChecked ->
+            viewModel.setMultiCodeSelectionEnabled(isChecked)
+        }
+    }
+
+    private fun bindScanEntries() {
         binding.btnFullScreenScan.setOnClickListener { clickedView ->
-            scanLauncher.launch(buildCurrentScanConfig())
+            scanLauncher.launch(viewModel.buildCurrentScanConfig())
         }
         binding.btnCustomUiScan.setOnClickListener { clickedView ->
             val intent = Intent(this, CustomStyledCaptureActivity::class.java).apply {
-                putExtra(CaptureActivity.EXTRA_SCAN_CONFIG, buildCurrentScanConfig())
+                putExtra(CaptureActivity.EXTRA_SCAN_CONFIG, viewModel.buildCurrentScanConfig())
             }
             customUiLauncher.launch(intent)
         }
         binding.btnComposeScan.setOnClickListener { clickedView ->
             val intent = Intent(this, ComposeScanActivity::class.java).apply {
-                putExtra(CaptureActivity.EXTRA_SCAN_CONFIG, buildCurrentScanConfig())
+                putExtra(CaptureActivity.EXTRA_SCAN_CONFIG, viewModel.buildCurrentScanConfig())
             }
             startActivity(intent)
         }
         binding.btnEmbeddedScan.setOnClickListener { clickedView ->
             val intent = Intent(this, EmbeddedViewScanActivity::class.java).apply {
-                putExtra(CaptureActivity.EXTRA_SCAN_CONFIG, buildCurrentScanConfig())
+                putExtra(CaptureActivity.EXTRA_SCAN_CONFIG, viewModel.buildCurrentScanConfig())
             }
             startActivity(intent)
         }
         binding.btnFragmentScan.setOnClickListener { clickedView ->
+            val state = viewModel.uiState.value
             val intent = Intent(this, FragmentScanActivity::class.java).apply {
-                putExtra(EXTRA_FACTORY_CLASS, selectedFactoryClassName)
-                putExtra(EXTRA_FULL_SCREEN, binding.fullScreenSwitch.isChecked)
+                putExtra(EXTRA_FACTORY_CLASS, state.engine.factoryClassName)
+                putExtra(EXTRA_FULL_SCREEN, state.fullScreenScan)
             }
             startActivity(intent)
         }
@@ -168,283 +157,125 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun initGeneratorEntries() {
+    private fun bindGeneratorEntries() {
         binding.btnGenerateQr.setOnClickListener { clickedView ->
-            generateSingleCode(withLogo = false, isOneD = false)
-        }
-        binding.btnGenerateQrLogo.setOnClickListener { clickedView ->
-            generateSingleCode(withLogo = true, isOneD = false)
-        }
-        binding.btnGenerateBarcode.setOnClickListener { clickedView ->
-            generateSingleCode(withLogo = false, isOneD = true)
-        }
-        binding.btnGenerateMultiQr.setOnClickListener { clickedView ->
-            generateDualQrTestImage()
-        }
-        binding.btnVerifyDecode.setOnClickListener { clickedView ->
-            verifyGeneratedPreview()
-        }
-    }
-
-    private fun buildCurrentScanConfig(): ScanConfig {
-        val style = when (selectedPresetIndex) {
-            PRESET_IOS -> ScanOverlayStyle.iosTrackingPreset()
-            PRESET_ONE_D -> ScanOverlayStyle.oneDBarcodePreset()
-            PRESET_CLASSIC -> ScanOverlayStyle.Builder()
-                .preset(ScanOverlayPreset.CLASSIC_FRAME)
-                .frameBorderColor(0x66FFFFFF)
-                .build()
-
-            else -> ScanOverlayStyle.Builder()
-                .preset(ScanOverlayPreset.MODERN_BEAM)
-                .build()
-        }
-        val interaction = if (selectedPresetIndex == PRESET_IOS) {
-            ScanInteractionMode.TAP_TO_CONFIRM
-        } else {
-            ScanInteractionMode.AUTO_RETURN
-        }
-        val formats = if (selectedPresetIndex == PRESET_ONE_D) {
-            BarcodeFormat.ONE_D
-        } else {
-            BarcodeFormat.ALL
-        }
-        val resolution = if (selectedPresetIndex == PRESET_ONE_D) {
-            AnalysisResolutionMode.HIGH_ACCURACY
-        } else {
-            AnalysisResolutionMode.BALANCED
-        }
-
-        return ScanConfig.create {
-            formats(formats)
-            fullScreenScan(binding.fullScreenSwitch.isChecked && selectedPresetIndex != PRESET_ONE_D)
-            autoZoomEnabled(binding.autoZoomSwitch.isChecked)
-            multiCodeSelectionEnabled(binding.multiCodeSwitch.isChecked)
-            interactionMode(interaction)
-            resolutionMode(resolution)
-            overlayStyle(style)
-            decoderFactoryClassName(selectedFactoryClassName)
-        }
-    }
-
-    private fun renderScanResult(result: ScanResult) {
-        when (result) {
-            is ScanResult.Success -> showBarcodeData(result.data, selectedEngineLabel())
-            ScanResult.Cancelled -> {
-                Toast.makeText(this, R.string.sample_cancelled, Toast.LENGTH_SHORT).show()
-            }
-
-            is ScanResult.Error -> {
-                binding.tvResultMeta.isVisible = false
-                binding.tvResultContent.text = result.error.toString()
-            }
-        }
-    }
-
-    private fun decodeGalleryImage(uri: Uri) {
-        lifecycleScope.launch {
-            val decoder = BarcodeDecoderRegistry.createByClassName(selectedFactoryClassName)
-            val engineName = decoder.name
-            val decoded = try {
-                ImageBarcodeDecoder.decodeAll(
-                    context = this@MainActivity,
-                    uri = uri,
-                    decoder = decoder,
-                )
-            } finally {
-                runCatching { decoder.close() }
-                    .onFailure { error ->
-                        Log.e(TAG, "关闭相册解码器失败", error)
-                    }
-            }
-            if (isFinishing || isDestroyed) {
-                return@launch
-            }
-            decoded.fold(
-                onSuccess = { frame ->
-                    if (frame.barcodes.size == 1) {
-                        showBarcodeData(frame.barcodes.first(), engineName)
-                    } else {
-                        showMultiBarcodeSummary(frame.barcodes, engineName)
-                    }
-                },
-                onFailure = { error ->
-                    Toast.makeText(this@MainActivity, R.string.sample_decode_failed, Toast.LENGTH_SHORT).show()
-                    if (LOG_ENABLE) {
-                        Log.w(TAG, "相册图片解码失败: ${error.message}")
-                    }
-                },
+            viewModel.generateSingleCode(
+                appContext = applicationContext,
+                rawText = currentInputText(),
+                withLogo = false,
+                isOneD = false,
             )
         }
+        binding.btnGenerateQrLogo.setOnClickListener { clickedView ->
+            viewModel.generateSingleCode(
+                appContext = applicationContext,
+                rawText = currentInputText(),
+                withLogo = true,
+                isOneD = false,
+            )
+        }
+        binding.btnGenerateBarcode.setOnClickListener { clickedView ->
+            viewModel.generateSingleCode(
+                appContext = applicationContext,
+                rawText = currentInputText(),
+                withLogo = false,
+                isOneD = true,
+            )
+        }
+        binding.btnGenerateMultiQr.setOnClickListener { clickedView ->
+            viewModel.generateDualQrTestImage(
+                rawText = currentInputText(),
+                fallbackText = getString(R.string.sample_default_qr_text),
+            )
+        }
+        binding.btnVerifyDecode.setOnClickListener { clickedView ->
+            viewModel.verifyGeneratedPreview(getString(R.string.sample_decode_failed))
+        }
     }
 
-    private fun generateSingleCode(withLogo: Boolean, isOneD: Boolean) {
-        val text = binding.etEncodeInput.text?.toString()?.trim().orEmpty()
-        if (text.isEmpty()) {
-            Toast.makeText(this, R.string.sample_input_hint, Toast.LENGTH_SHORT).show()
-            return
-        }
+    private fun observeStateAndEffects() {
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.Default) {
-                if (isOneD) {
-                    QrCodeGenerator.generateBarcode(
-                        content = text,
-                        options = BarcodeOptions(format = BarcodeFormat.CODE_128),
-                    )
-                } else {
-                    val logo = if (withLogo) {
-                        BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
-                    } else {
-                        null
-                    }
-                    QrCodeGenerator.generateQrCode(
-                        content = text,
-                        options = QrCodeOptions(sizePx = 560, logo = logo),
-                    )
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.uiState.collect { state -> renderState(state) }
+                }
+                launch {
+                    viewModel.effects.collect { effect -> handleEffect(effect) }
                 }
             }
-            showGeneratedBitmapResult(result)
         }
     }
 
-    private fun generateDualQrTestImage() {
-        val baseText = binding.etEncodeInput.text?.toString()?.trim().orEmpty()
-            .ifEmpty { getString(R.string.sample_default_qr_text) }
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.Default) {
-                val qrLeft = QrCodeGenerator.generateQrCode(
-                    content = "$baseText#A",
-                    options = QrCodeOptions(sizePx = 360, margin = 2),
-                ).getOrElse { error -> return@withContext Result.failure(error) }
-                val qrRight = QrCodeGenerator.generateQrCode(
-                    content = "WIFI:T:WPA;S:ScanXDemo5G;P:12345678;;",
-                    options = QrCodeOptions(sizePx = 360, margin = 2),
-                ).getOrElse { error -> return@withContext Result.failure(error) }
+    private fun renderState(state: MainUiState) {
+        val scopeLabel = if (state.fullScreenScan && state.preset != MainUiState.PresetOption.ONE_D) {
+            getString(R.string.sample_scope_full)
+        } else {
+            getString(R.string.sample_scope_box)
+        }
+        binding.tvActiveSummary.text = getString(
+            R.string.sample_active_summary_fmt,
+            state.engine.displayName,
+            state.preset.displayName,
+            scopeLabel,
+        )
 
-                val combined = createBitmap(840, 440)
-                val canvas = Canvas(combined)
-                canvas.drawColor(Color.WHITE)
-                canvas.drawBitmap(qrLeft, 36f, 40f, null)
-                canvas.drawBitmap(qrRight, 444f, 40f, null)
-                Result.success(combined)
+        val result = state.result
+        if (result == null) {
+            binding.tvResultMeta.isVisible = false
+            binding.btnCopyResult.isVisible = false
+            binding.tvResultContent.setText(R.string.sample_result_empty)
+            binding.tvResultContent.setTextColor(getColor(R.color.sample_text_muted))
+        } else {
+            binding.tvResultMeta.isVisible = !result.isError
+            if (!result.isError) {
+                binding.tvResultMeta.text = getString(
+                    R.string.sample_result_meta_fmt,
+                    result.formatLabel,
+                    result.semanticLabel,
+                    result.sourceLabel,
+                    result.engineTag,
+                )
             }
-            showGeneratedBitmapResult(result)
+            binding.btnCopyResult.isVisible = !result.isError
+            binding.tvResultContent.text = result.content
+            binding.tvResultContent.setTextColor(getColor(R.color.sample_text_primary))
+        }
+
+        val bitmap = state.generatedBitmap
+        binding.generatedPreviewContainer.isVisible = bitmap != null
+        if (bitmap != null) {
+            binding.ivGeneratedCode.setImageBitmap(bitmap)
         }
     }
 
-    private fun showGeneratedBitmapResult(result: Result<Bitmap>) {
+    private fun handleEffect(effect: MainEffect) {
         if (isFinishing || isDestroyed) {
             return
         }
-        result.fold(
-            onSuccess = { bitmap ->
-                generatedBitmap = bitmap
-                binding.ivGeneratedCode.setImageBitmap(bitmap)
-                binding.ivGeneratedCode.visibility = View.VISIBLE
-                binding.btnVerifyDecode.visibility = View.VISIBLE
-            },
-            onFailure = { error ->
-                Toast.makeText(this@MainActivity, error.message ?: "生成失败", Toast.LENGTH_SHORT).show()
-            },
-        )
-    }
-
-    private fun verifyGeneratedPreview() {
-        val bitmap = generatedBitmap ?: return
-        lifecycleScope.launch {
-            val decoder = BarcodeDecoderRegistry.createByClassName(selectedFactoryClassName)
-            val engineName = decoder.name
-            val startNs = System.nanoTime()
-            val result = try {
-                ImageBarcodeDecoder.decodeBitmapAll(bitmap = bitmap, decoder = decoder)
-            } finally {
-                runCatching { decoder.close() }
-                    .onFailure { error ->
-                        Log.e(TAG, "关闭自测解码器失败", error)
-                    }
+        when (effect) {
+            is MainEffect.ShowToastRes -> {
+                Toast.makeText(this, effect.messageResId, Toast.LENGTH_SHORT).show()
             }
-            val costMs = (System.nanoTime() - startNs) / 1_000_000L
-            if (isFinishing || isDestroyed) {
-                return@launch
+
+            is MainEffect.ShowToastText -> {
+                Toast.makeText(this, effect.message, Toast.LENGTH_SHORT).show()
             }
-            result.fold(
-                onSuccess = { frame ->
-                    if (frame.barcodes.size == 1) {
-                        showBarcodeData(frame.barcodes.first(), "$engineName · ${costMs}ms")
-                    } else {
-                        showMultiBarcodeSummary(frame.barcodes, "$engineName · ${costMs}ms")
-                    }
-                },
-                onFailure = { error ->
-                    Toast.makeText(
-                        this@MainActivity,
-                        "${getString(R.string.sample_decode_failed)} ($engineName)",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                },
-            )
         }
     }
 
-    private fun showBarcodeData(data: BarcodeData, engineTag: String) {
-        val parsed = BarcodeContentParser.parse(data.content)
-        val semanticType = parsedTypeLabel(parsed)
-        binding.tvResultMeta.isVisible = true
-        binding.tvResultMeta.text = getString(
-            R.string.sample_result_meta_fmt,
-            data.format.name,
-            semanticType,
-            data.source.name,
-            engineTag,
-        )
-        binding.tvResultContent.text = data.content
-    }
-
-    private fun showMultiBarcodeSummary(barcodes: List<BarcodeData>, engineTag: String) {
-        binding.tvResultMeta.isVisible = true
-        binding.tvResultMeta.text = getString(
-            R.string.sample_result_meta_fmt,
-            "MULTI(${barcodes.size})",
-            "BATCH",
-            barcodes.first().source.name,
-            engineTag,
-        )
-        binding.tvResultContent.text = barcodes.mapIndexed { idx, item ->
-            val semantic = parsedTypeLabel(BarcodeContentParser.parse(item.content))
-            "${idx + 1}. [${item.format.name}/$semantic] ${item.content}"
-        }.joinToString(separator = "\n")
-    }
-
-    private fun parsedTypeLabel(parsed: ParsedBarcodeContent): String {
-        return when (parsed) {
-            is ParsedBarcodeContent.Url -> "URL"
-            is ParsedBarcodeContent.Wifi -> "WI-FI"
-            is ParsedBarcodeContent.Email -> "EMAIL"
-            is ParsedBarcodeContent.Phone -> "PHONE"
-            is ParsedBarcodeContent.Sms -> "SMS"
-            is ParsedBarcodeContent.Geo -> "GEO"
-            is ParsedBarcodeContent.Contact -> "CONTACT"
-            is ParsedBarcodeContent.PlainText -> "TEXT"
+    private fun copyLatestResult() {
+        val text = viewModel.uiState.value.result?.content.orEmpty()
+        if (text.isEmpty()) {
+            return
         }
+        val clipboard = getSystemService<ClipboardManager>() ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText("scanx_result", text))
+        Toast.makeText(this, R.string.sample_copied, Toast.LENGTH_SHORT).show()
     }
 
-    private fun selectedEngineLabel(): String {
-        return when (selectedFactoryClassName) {
-            MlKitDecoderFactory::class.java.name -> "mlkit"
-            ZxingJavaDecoderFactory::class.java.name -> "zxing-java"
-            else -> "zxing-cpp"
-        }
-    }
+    private fun currentInputText(): String = binding.etEncodeInput.text?.toString().orEmpty()
 
     companion object {
-        private const val TAG = "SampleMainActivity"
-        private val LOG_ENABLE = BuildConfig.DEBUG
-
-        private const val PRESET_MODERN = 0
-        private const val PRESET_IOS = 1
-        private const val PRESET_ONE_D = 2
-        private const val PRESET_CLASSIC = 3
-
         const val EXTRA_FACTORY_CLASS: String = "extra_factory_class"
         const val EXTRA_FULL_SCREEN: String = "extra_full_screen"
     }

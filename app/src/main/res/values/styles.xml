@@ -1,10 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="AppTheme" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/sample_primary</item>
         <item name="colorOnPrimary">@color/sample_on_primary</item>
-        <item name="android:colorBackground">@color/sample_surface</item>
+        <item name="colorPrimaryContainer">@color/sample_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/sample_on_primary_container</item>
+        <item name="colorSecondaryContainer">@color/sample_surface_subtle</item>
+        <item name="colorOnSecondaryContainer">@color/sample_text_primary</item>
+        <item name="colorSurface">@color/sample_surface</item>
+        <item name="colorSurfaceVariant">@color/sample_surface_subtle</item>
+        <item name="colorOutline">@color/sample_hairline</item>
+        <item name="colorOutlineVariant">@color/sample_hairline</item>
+        <item name="android:colorBackground">@color/sample_bg</item>
+        <item name="android:windowBackground">@color/sample_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="SampleChipStyle" parent="Widget.Material3.Chip.Filter">
+        <item name="chipCornerRadius">10dp</item>
+        <item name="chipStrokeWidth">0dp</item>
+        <item name="chipBackgroundColor">@color/sample_chip_bg</item>
+        <item name="android:textColor">@color/sample_chip_text</item>
+        <item name="checkedIconTint">@color/sample_on_primary_container</item>
+        <item name="chipMinTouchTargetSize">40dp</item>
+    </style>
+
+    <style name="SampleSubtleButton" parent="Widget.Material3.Button.TonalButton">
+        <item name="backgroundTint">@color/sample_surface_subtle</item>
+        <item name="android:textColor">@color/sample_text_primary</item>
+        <item name="cornerRadius">12dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
     </style>
 </resources>

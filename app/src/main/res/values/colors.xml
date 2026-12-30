@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="sample_primary">#16A34A</color>
+    <!-- 清透中性基底 + 唯一翠绿强调色（低饱和克制但不发灰发黑） -->
+    <color name="sample_bg">#F4F6F8</color>
+    <color name="sample_surface">#FFFFFF</color>
+    <color name="sample_surface_subtle">#EDF1F5</color>
+    <color name="sample_primary">#10B981</color>
     <color name="sample_on_primary">#FFFFFF</color>
-    <color name="sample_surface">#F8FAFC</color>
-    <color name="sample_card">#FFFFFF</color>
+    <color name="sample_primary_container">#E6F7F1</color>
+    <color name="sample_on_primary_container">#047857</color>
     <color name="sample_text_primary">#0F172A</color>
     <color name="sample_text_secondary">#475569</color>
-    <color name="sample_divider">#E2E8F0</color>
+    <color name="sample_text_muted">#64748B</color>
+    <color name="sample_hairline">#E6EBF1</color>
 </resources>

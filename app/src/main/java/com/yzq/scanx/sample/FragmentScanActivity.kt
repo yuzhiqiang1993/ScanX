@@ -29,6 +29,7 @@ class FragmentScanActivity : AppCompatActivity() {
         }
 
         binding.fragmentToolbar.setNavigationIcon(com.yzq.scanx.view.R.drawable.scanx_ic_back)
+        binding.fragmentToolbar.setNavigationIconTint(getColor(R.color.sample_text_primary))
         binding.fragmentToolbar.setNavigationOnClickListener { clickedView ->
             finish()
         }
