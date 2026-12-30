@@ -19,9 +19,9 @@
 </div>
 
 <p align="center">
-  <img src="../assets/screenshots/home.png" alt="ScanX 场景目录" width="27%">&nbsp;&nbsp;
-  <img src="../assets/screenshots/multi-code.png" alt="多码同屏选择" width="27%">&nbsp;&nbsp;
-  <img src="../assets/screenshots/generate-logo.png" alt="带 Logo 二维码与验码" width="27%">
+  <img src="../assets/screenshots/zh/home.png" alt="ScanX 场景目录与引擎切换" width="28%">&nbsp;&nbsp;
+  <img src="../assets/screenshots/zh/multi-code.png" alt="多码同屏冻结选点" width="28%">&nbsp;&nbsp;
+  <img src="../assets/screenshots/zh/generate-logo.png" alt="带 Logo 二维码与验码" width="28%">
 </p>
 
 <a name="ai-setup"></a>
@@ -336,17 +336,36 @@ class CustomCaptureActivity : CaptureActivity() {
 
 ## 界面截图
 
-<details>
-<summary>示例 App 真机实拍（场景目录、多码靶纸验码、带 Logo 二维码、双码验码）</summary>
-
-<p align="center">
-  <img src="../assets/screenshots/home.png" alt="场景目录首页" width="23%">&nbsp;
-  <img src="../assets/screenshots/multi-code.png" alt="多码同屏选择" width="23%">&nbsp;
-  <img src="../assets/screenshots/generate-logo.png" alt="带 Logo 二维码" width="23%">&nbsp;
-  <img src="../assets/screenshots/generate-multi.png" alt="双码生成与验码" width="23%">
-</p>
-
-</details>
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="../assets/screenshots/zh/home.png" alt="场景目录与三引擎切换" width="92%"><br>
+      <sub><b>场景目录与三引擎切换</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="../assets/screenshots/zh/multi-code.png" alt="多码同屏冻结选点" width="92%"><br>
+      <sub><b>多码同屏冻结选点</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="../assets/screenshots/zh/ios-tracking.png" alt="iOS 实时贴附与悬浮胶囊" width="92%"><br>
+      <sub><b>iOS 实时贴附与悬浮胶囊</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="../assets/screenshots/zh/oned-barcode.png" alt="一维码宽框与自动变焦" width="92%"><br>
+      <sub><b>一维码宽框与自动变焦</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="../assets/screenshots/zh/continuous-dedup.png" alt="内嵌连续扫码与 4 种去重" width="92%"><br>
+      <sub><b>内嵌连续扫码与 4 种去重</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="../assets/screenshots/zh/generate-logo.png" alt="带 Logo 生码与引擎验码" width="92%"><br>
+      <sub><b>带 Logo 生码与引擎验码</b></sub>
+    </td>
+  </tr>
+</table>
 
 <a name="faq"></a>
 

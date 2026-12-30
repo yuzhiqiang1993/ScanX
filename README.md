@@ -19,9 +19,9 @@ A modern, multi-engine barcode & QR scanning and generation framework for Androi
 </div>
 
 <p align="center">
-  <img src="assets/screenshots/home.png" alt="ScanX Sample Scenarios" width="27%">&nbsp;&nbsp;
-  <img src="assets/screenshots/multi-code.png" alt="Multi-Barcode Same-Screen Selection" width="27%">&nbsp;&nbsp;
-  <img src="assets/screenshots/generate-logo.png" alt="QR Code with Custom Logo & Verification" width="27%">
+  <img src="assets/screenshots/en/home.png" alt="ScanX Home & Engine Switcher" width="28%">&nbsp;&nbsp;
+  <img src="assets/screenshots/en/multi-code.png" alt="Multi-Barcode Same-Screen Selection" width="28%">&nbsp;&nbsp;
+  <img src="assets/screenshots/en/generate-logo.png" alt="QR Code with Custom Logo & Verification" width="28%">
 </p>
 
 <a name="ai-setup"></a>
@@ -355,17 +355,36 @@ Explore runnable routes in the sample app: [MultiCodeScanActivity](app/src/main/
 
 ## Screenshots
 
-<details>
-<summary>Sample App Screens (Home Directory, Multi-Code Target Verification, QR with Logo, Dual-QR Benchmark)</summary>
-
-<p align="center">
-  <img src="assets/screenshots/home.png" alt="Home Scenarios" width="23%">&nbsp;
-  <img src="assets/screenshots/multi-code.png" alt="Multi-Code Selection" width="23%">&nbsp;
-  <img src="assets/screenshots/generate-logo.png" alt="QR with Logo" width="23%">&nbsp;
-  <img src="assets/screenshots/generate-multi.png" alt="Dual-QR Benchmark" width="23%">
-</p>
-
-</details>
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="assets/screenshots/en/home.png" alt="Home & Engine Switcher" width="92%"><br>
+      <sub><b>Scenarios & Engine Switcher</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/screenshots/en/multi-code.png" alt="Multi-Barcode Selection" width="92%"><br>
+      <sub><b>Multi-Barcode Freeze Selection</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/screenshots/en/ios-tracking.png" alt="iOS Live Tracking" width="92%"><br>
+      <sub><b>iOS Live Tracking & Capsule</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="assets/screenshots/en/oned-barcode.png" alt="1D Wide Frame & Auto-Zoom" width="92%"><br>
+      <sub><b>1D Wide Frame & Auto-Zoom</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/screenshots/en/continuous-dedup.png" alt="Continuous Scan & Deduplication" width="92%"><br>
+      <sub><b>Continuous Scan & 4 Dedup Modes</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/screenshots/en/generate-logo.png" alt="QR with Logo & Verification" width="92%"><br>
+      <sub><b>QR with Logo & Engine Verify</b></sub>
+    </td>
+  </tr>
+</table>
 
 <a name="faq"></a>
 
