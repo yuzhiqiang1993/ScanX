@@ -1,18 +1,28 @@
-# Android & Gradle
+# Android & Gradle build outputs
 *.ap_
 *.aab
 *.apk
 *.dex
 *.class
-*.jks
-*.keystore
+*.hprof
 local.properties
 .gradle/
-build/
-*/build/
+**/build/
 captures/
 .externalNativeBuild/
 .cxx/
+.kotlin/
+.navigation/
+proguard/
+
+# Signing & secrets
+*.jks
+*.keystore
+*.p12
+*.gpg
+.env
+.env.*
+google-services.json
 
 # IDE
 *.iml
@@ -20,11 +30,16 @@ captures/
 *.ipr
 *.iws
 out/
+.vscode/
 
-# OS & Crash logs
+# OS, editor backups & logs
 .DS_Store
 ._*
 Thumbs.db
+Desktop.ini
 hs_err_pid*
 *.stackdump
 *.log
+*.tmp
+*.swp
+*~
