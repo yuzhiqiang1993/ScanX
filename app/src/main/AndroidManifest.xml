@@ -29,5 +29,10 @@
         <activity
             android:name=".FragmentScanActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".CustomStyledCaptureActivity"
+            android:exported="false"
+            android:theme="@style/ZxingTheme.Capture" />
     </application>
 </manifest>

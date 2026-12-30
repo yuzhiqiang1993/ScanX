@@ -8,19 +8,25 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import com.yzq.zxing.core.model.ScanConfig
+import com.yzq.zxing.core.model.ScanDeduplicationStrategy
+import com.yzq.zxing.core.model.ScanInteractionMode
 import com.yzq.zxing.sample.databinding.ActivityEmbeddedScanBinding
+import com.yzq.zxing.view.CaptureActivity
 
 /**
- * 演示在常规页面中直接内嵌 `BarcodeScannerView` 进行连续扫码与手电筒/暂停控制
+ * 演示在常规页面中直接内嵌 `BarcodeScannerView` 进行连续扫码、4 种去重策略热切换与重置控制
  */
 class EmbeddedViewScanActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityEmbeddedScanBinding
+    private var baseConfig: ScanConfig = ScanConfig()
     private var isPaused: Boolean = false
+    private var dedupModeIndex: Int = 0
     private val history = ArrayDeque<String>()
 
     private val permissionLauncher = registerForActivityResult(
@@ -39,6 +45,12 @@ class EmbeddedViewScanActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityEmbeddedScanBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        baseConfig = IntentCompat.getParcelableExtra(
+            intent,
+            CaptureActivity.EXTRA_SCAN_CONFIG,
+            ScanConfig::class.java,
+        ) ?: ScanConfig()
 
         applyWindowInsets()
         initViews()
@@ -60,6 +72,16 @@ class EmbeddedViewScanActivity : AppCompatActivity() {
         binding.embeddedToolbar.setNavigationIcon(com.yzq.zxing.view.R.drawable.zxing_ic_back)
         binding.embeddedToolbar.setNavigationOnClickListener { clickedView ->
             finish()
+        }
+        binding.btnEmbeddedDedup.setOnClickListener { clickedView ->
+            dedupModeIndex = (dedupModeIndex + 1) % DEDUP_MODE_COUNT
+            updateDedupButtonLabel()
+            bindScanner()
+        }
+        binding.btnEmbeddedResetDedup.setOnClickListener { clickedView ->
+            binding.embeddedScannerView.resetDeduplication()
+            history.clear()
+            binding.tvEmbeddedLog.setText(R.string.sample_result_empty)
         }
         binding.btnEmbeddedTorch.setOnClickListener { clickedView ->
             binding.embeddedScannerView.toggleTorch()
@@ -89,14 +111,12 @@ class EmbeddedViewScanActivity : AppCompatActivity() {
     }
 
     private fun bindScanner() {
-        val factoryClass = intent.getStringExtra(MainActivity.EXTRA_FACTORY_CLASS)
-        val fullScreen = intent.getBooleanExtra(MainActivity.EXTRA_FULL_SCREEN, true)
-        val config = ScanConfig.create {
-            continuousScan(true)
-            continuousScanCooldownMs(1200L)
-            fullScreenScan(fullScreen)
-            decoderFactoryClassName(factoryClass)
-        }
+        val strategy = currentDeduplicationStrategy()
+        val config = baseConfig.copy(
+            continuousScan = true,
+            interactionMode = ScanInteractionMode.AUTO_RETURN,
+            deduplicationStrategy = strategy,
+        )
         binding.embeddedScannerView.bindToLifecycle(
             lifecycleOwner = this,
             config = config,
@@ -110,7 +130,27 @@ class EmbeddedViewScanActivity : AppCompatActivity() {
         )
     }
 
+    private fun currentDeduplicationStrategy(): ScanDeduplicationStrategy {
+        return when (dedupModeIndex) {
+            1 -> ScanDeduplicationStrategy.DistinctInSession
+            2 -> ScanDeduplicationStrategy.UntilDisappeared(missingFramesToReset = 6)
+            3 -> ScanDeduplicationStrategy.None
+            else -> ScanDeduplicationStrategy.Cooldown(durationMs = 1500L)
+        }
+    }
+
+    private fun updateDedupButtonLabel() {
+        val resId = when (dedupModeIndex) {
+            1 -> R.string.sample_dedup_session
+            2 -> R.string.sample_dedup_disappeared
+            3 -> R.string.sample_dedup_none
+            else -> R.string.sample_dedup_cooldown
+        }
+        binding.btnEmbeddedDedup.setText(resId)
+    }
+
     companion object {
         private const val MAX_HISTORY = 4
+        private const val DEDUP_MODE_COUNT = 4
     }
 }

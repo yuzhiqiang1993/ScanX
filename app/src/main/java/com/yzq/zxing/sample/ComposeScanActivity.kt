@@ -41,13 +41,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import com.yzq.zxing.compose.BarcodeScanner
+import com.yzq.zxing.compose.DefaultScannerOverlay
 import com.yzq.zxing.compose.rememberBarcodeScannerState
+import com.yzq.zxing.core.decoder.BarcodeContentParser
 import com.yzq.zxing.core.model.BarcodeData
 import com.yzq.zxing.core.model.ScanConfig
+import com.yzq.zxing.core.model.ScanInteractionMode
+import com.yzq.zxing.core.model.ScanOverlayStyle
+import com.yzq.zxing.view.CaptureActivity
+import java.util.Locale
 
 /**
- * 原生 Jetpack Compose 扫码演示页（基于 `zxing-compose` + `CameraXViewfinder`）
+ * 原生 Jetpack Compose 扫码演示页（展示 `ScannerOverlayScope` 自定义 Slot、iOS 贴附确认、
+ * 多码标点选择、实时变焦倍率胶囊与结构化内容解析）
  */
 class ComposeScanActivity : ComponentActivity() {
 
@@ -58,14 +66,16 @@ class ComposeScanActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
 
-        val factoryClass = intent.getStringExtra(MainActivity.EXTRA_FACTORY_CLASS)
-        val fullScreen = intent.getBooleanExtra(MainActivity.EXTRA_FULL_SCREEN, true)
+        val initialConfig = IntentCompat.getParcelableExtra(
+            intent,
+            CaptureActivity.EXTRA_SCAN_CONFIG,
+            ScanConfig::class.java,
+        ) ?: ScanConfig()
 
         setContent {
             MaterialTheme {
                 ComposeScanScreen(
-                    factoryClassName = factoryClass,
-                    fullScreenScan = fullScreen,
+                    initialConfig = initialConfig,
                     onBack = { finish() },
                 )
             }
@@ -75,8 +85,7 @@ class ComposeScanActivity : ComponentActivity() {
 
 @Composable
 private fun ComposeScanScreen(
-    factoryClassName: String?,
-    fullScreenScan: Boolean,
+    initialConfig: ScanConfig,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -106,15 +115,27 @@ private fun ComposeScanScreen(
     }
 
     val scannerState = rememberBarcodeScannerState()
-    val cameraState by scannerState.cameraState.collectAsState()
+    var iosMode by remember {
+        mutableStateOf(initialConfig.interactionMode == ScanInteractionMode.TAP_TO_CONFIRM)
+    }
     var lastDetected by remember { mutableStateOf<BarcodeData?>(null) }
-    val scanConfig = remember(factoryClassName, fullScreenScan) {
-        ScanConfig.create {
-            continuousScan(true)
-            fullScreenScan(fullScreenScan)
-            decoderFactoryClassName(factoryClassName)
+
+    val activeConfig = remember(initialConfig, iosMode) {
+        if (iosMode) {
+            initialConfig.copy(
+                continuousScan = true,
+                interactionMode = ScanInteractionMode.TAP_TO_CONFIRM,
+                overlayStyle = ScanOverlayStyle.iosTrackingPreset(),
+            )
+        } else {
+            initialConfig.copy(
+                continuousScan = false,
+                interactionMode = ScanInteractionMode.AUTO_RETURN,
+            )
         }
     }
+
+    val cameraState by scannerState.cameraState.collectAsState()
 
     Box(
         modifier = Modifier
@@ -123,76 +144,100 @@ private fun ComposeScanScreen(
     ) {
         BarcodeScanner(
             state = scannerState,
-            config = scanConfig,
-            onBarcodeDetected = { barcodeData -> lastDetected = barcodeData },
+            config = activeConfig,
+            onBarcodeDetected = { barcodeData ->
+                lastDetected = barcodeData
+                if (!activeConfig.continuousScan) {
+                    scannerState.resumeScanning()
+                }
+            },
             modifier = Modifier.fillMaxSize(),
+            overlay = {
+                DefaultScannerOverlay()
+
+                if (frozenBarcodes.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilledTonalButton(onClick = onBack) {
+                            Text(text = "返回")
+                        }
+                        Surface(
+                            color = Color(0x88111827),
+                            shape = RoundedCornerShape(20.dp),
+                        ) {
+                            val zoomText = String.format(Locale.US, "%.1fx", cameraState.zoomRatio)
+                            val engineText = cameraState.activeEngineName.ifEmpty { "Compose" }
+                            Text(
+                                text = "$engineText · $zoomText",
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        FilledTonalButton(onClick = { iosMode = !iosMode }) {
+                            val modeLabel = if (iosMode) {
+                                "贴附模式"
+                            } else {
+                                "标准模式"
+                            }
+                            Text(text = modeLabel)
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (cameraState.hasFlashUnit) {
+                            FilledTonalButton(onClick = { scannerState.toggleTorch() }) {
+                                val flashLabel = if (cameraState.isTorchEnabled) {
+                                    "关闭手电筒"
+                                } else {
+                                    "打开手电筒"
+                                }
+                                Text(text = flashLabel)
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+
+                        val result = lastDetected
+                        if (result != null) {
+                            val parsed = BarcodeContentParser.parse(result.content)
+                            Surface(
+                                color = Color(0xCC0F172A),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Text(
+                                        text = "${result.format} · ${parsed.displayLabel}",
+                                        color = Color(0xFF4ADE80),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = result.content,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
         )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilledTonalButton(onClick = onBack) {
-                Text(text = "返回")
-            }
-            Surface(
-                color = Color(0x88111827),
-                shape = RoundedCornerShape(20.dp),
-            ) {
-                Text(
-                    text = cameraState.activeEngineName.ifEmpty { "Compose" },
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-            if (cameraState.hasFlashUnit) {
-                FilledTonalButton(onClick = { scannerState.toggleTorch() }) {
-                    val label = if (cameraState.isTorchEnabled) {
-                        "关灯"
-                    } else {
-                        "手电筒"
-                    }
-                    Text(text = label)
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            val result = lastDetected
-            if (result != null) {
-                Surface(
-                    color = Color(0xCC0F172A),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = "${result.format}",
-                            color = Color(0xFF4ADE80),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = result.content,
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
