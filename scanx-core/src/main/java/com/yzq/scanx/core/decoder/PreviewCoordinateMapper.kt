@@ -35,6 +35,7 @@ object PreviewCoordinateMapper {
         val viewWidth: Float,
         val viewHeight: Float,
         val scaleMode: ScaleMode = ScaleMode.FILL_CENTER,
+        val mirrorHorizontal: Boolean = false,
     )
 
     /**
@@ -62,8 +63,13 @@ object PreviewCoordinateMapper {
         val scaledHeight = frameH * scale
         val offsetX = (metrics.viewWidth - scaledWidth) / 2f
         val offsetY = (metrics.viewHeight - scaledHeight) / 2f
+        val effectiveX = if (metrics.mirrorHorizontal) {
+            1f - normalizedX
+        } else {
+            normalizedX
+        }
         return BarcodePoint(
-            x = normalizedX * scaledWidth + offsetX,
+            x = effectiveX * scaledWidth + offsetX,
             y = normalizedY * scaledHeight + offsetY,
         )
     }
@@ -74,6 +80,7 @@ object PreviewCoordinateMapper {
         val viewHeight: Float,
         val scaleMode: ScaleMode = ScaleMode.FILL_CENTER,
         val minMarkerDistancePx: Float = DEFAULT_MIN_MARKER_DISTANCE_PX,
+        val mirrorHorizontal: Boolean = false,
     )
 
     /**
@@ -93,6 +100,7 @@ object PreviewCoordinateMapper {
             viewWidth = viewport.viewWidth,
             viewHeight = viewport.viewHeight,
             scaleMode = viewport.scaleMode,
+            mirrorHorizontal = viewport.mirrorHorizontal,
         )
         val mapped = frameResult.barcodes.mapIndexed { index, barcode ->
             mapSingleBarcode(

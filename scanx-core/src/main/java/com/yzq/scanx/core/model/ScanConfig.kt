@@ -21,6 +21,7 @@ import kotlinx.parcelize.Parcelize
  * @property stableFrameCount 二维码连续一致确认帧数（默认 1 帧即确认）
  * @property oneDStableFrameCount 一维码连续一致确认帧数（默认 2 帧防抖误读）
  * @property resolutionMode 相机分析帧分辨率档位（均衡 720p / 高清 1080p）
+ * @property lensFacing 相机镜头方向（默认后置 [CameraLensFacing.BACK]，可选前置 [CameraLensFacing.FRONT]）
  * @property showAlbum 是否在默认扫码页展示相册识图按钮
  * @property showFlashlight 是否展示手电筒按钮（仍以设备具备闪光灯硬件为前提）
  * @property autoPromptFlashlightInLowLight 暗光环境下是否主动提示开启手电筒
@@ -50,6 +51,7 @@ data class ScanConfig(
     val stableFrameCount: Int = 1,
     val oneDStableFrameCount: Int = DEFAULT_ONE_D_STABLE_FRAMES,
     val resolutionMode: AnalysisResolutionMode = AnalysisResolutionMode.BALANCED,
+    val lensFacing: CameraLensFacing = CameraLensFacing.BACK,
     val showAlbum: Boolean = true,
     val showFlashlight: Boolean = true,
     val autoPromptFlashlightInLowLight: Boolean = true,
@@ -82,6 +84,7 @@ data class ScanConfig(
         private var stableFrameCount: Int = 1
         private var oneDStableFrameCount: Int = DEFAULT_ONE_D_STABLE_FRAMES
         private var resolutionMode: AnalysisResolutionMode = AnalysisResolutionMode.BALANCED
+        private var lensFacing: CameraLensFacing = CameraLensFacing.BACK
         private var showAlbum: Boolean = true
         private var showFlashlight: Boolean = true
         private var autoPromptFlashlightInLowLight: Boolean = true
@@ -160,6 +163,10 @@ data class ScanConfig(
             resolutionMode = mode
         }
 
+        fun lensFacing(facing: CameraLensFacing): Builder = apply {
+            lensFacing = facing
+        }
+
         fun showAlbum(show: Boolean): Builder = apply {
             showAlbum = show
         }
@@ -216,6 +223,7 @@ data class ScanConfig(
             stableFrameCount = stableFrameCount,
             oneDStableFrameCount = oneDStableFrameCount,
             resolutionMode = resolutionMode,
+            lensFacing = lensFacing,
             showAlbum = showAlbum,
             showFlashlight = showFlashlight,
             autoPromptFlashlightInLowLight = autoPromptFlashlightInLowLight,

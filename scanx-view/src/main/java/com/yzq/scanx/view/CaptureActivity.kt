@@ -6,11 +6,13 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
@@ -46,6 +48,7 @@ import kotlinx.coroutines.launch
  * 子类可按需重写以下钩子而无需拷贝整页源码：
  * - [onCreateScanConfig]：调整生效的扫码配置；
  * - [onCreateCustomOverlay]：返回实现 [ScannerOverlay] 的自定义覆盖层视图；
+ * - [onCreateBottomExtensionView]：在底部工具栏下方挂载业务扩展视图（如手动输入条码入口）；
  * - [onBarcodeConfirmed]：接管扫码确认后的处理逻辑；
  * - [onGalleryMultiBarcodesDecoded]：自定义相册多码图片的选择交互。
  */
@@ -69,9 +72,11 @@ open class CaptureActivity : AppCompatActivity() {
     private lateinit var flashLabel: TextView
     private lateinit var lowLightPrompt: View
     private lateinit var albumButton: View
+    private lateinit var customBottomSlot: FrameLayout
 
     private var inactivityJob: Job? = null
     private var isCameraStarted: Boolean = false
+    private var lastGalleryClickAtMs: Long = 0L
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -112,6 +117,11 @@ open class CaptureActivity : AppCompatActivity() {
         onCreateCustomOverlay()?.let { customOverlay ->
             scannerView.setCustomOverlay(customOverlay)
         }
+        onCreateBottomExtensionView()?.let { extensionView ->
+            customBottomSlot.removeAllViews()
+            customBottomSlot.addView(extensionView)
+            customBottomSlot.visibility = View.VISIBLE
+        }
 
         applyWindowInsets()
         initActions()
@@ -143,6 +153,9 @@ open class CaptureActivity : AppCompatActivity() {
 
     /** 钩子：允许子类返回自定义的 [ScannerOverlay] 视图替代默认取景与追踪层 */
     protected open fun onCreateCustomOverlay(): View? = null
+
+    /** 钩子：允许子类在底部操作栏下方挂载自定义扩展视图（如手动输入条码按钮/输入框） */
+    protected open fun onCreateBottomExtensionView(): View? = null
 
     /** 钩子：条码确认选中后的最终回调，默认打包回传并关闭页面 */
     protected open fun onBarcodeConfirmed(data: BarcodeData) {
@@ -178,6 +191,7 @@ open class CaptureActivity : AppCompatActivity() {
         flashLabel = findViewById(R.id.scanxFlashLabel)
         lowLightPrompt = findViewById(R.id.scanxLowLightPrompt)
         albumButton = findViewById(R.id.scanxAlbumButton)
+        customBottomSlot = findViewById(R.id.scanxCustomBottomSlot)
     }
 
     private fun applyWindowInsets() {
@@ -304,10 +318,24 @@ open class CaptureActivity : AppCompatActivity() {
     }
 
     private fun openGalleryPicker() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastGalleryClickAtMs < GALLERY_CLICK_DEBOUNCE_MS) {
+            return
+        }
+        lastGalleryClickAtMs = now
         resetInactivityTimer()
-        photoPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
+        runCatching {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }.onFailure { error ->
+            Log.e(TAG, "无法启动系统图片选择器", error)
+            Toast.makeText(
+                this,
+                R.string.scanx_gallery_unavailable,
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
     }
 
     private fun decodeSelectedImage(uri: Uri) {
@@ -450,6 +478,7 @@ open class CaptureActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "CaptureActivity"
         private val LOG_ENABLE = BuildConfig.DEBUG
+        private const val GALLERY_CLICK_DEBOUNCE_MS = 600L
 
         const val EXTRA_SCAN_CONFIG: String = "com.yzq.scanx.EXTRA_SCAN_CONFIG"
         const val EXTRA_BARCODE_DATA: String = "com.yzq.scanx.EXTRA_BARCODE_DATA"

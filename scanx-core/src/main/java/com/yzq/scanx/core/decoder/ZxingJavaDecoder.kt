@@ -175,12 +175,27 @@ class ZxingJavaDecoder : BarcodeDecoder {
         applyHintsIfNeeded(request.formats)
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val luminanceSource = RGBLuminanceSource(width, height, pixels)
-        val rawList = decodeRawList(luminanceSource, request)
-        if (rawList.isEmpty()) {
-            return Result.failure(ScanXException.NotFound())
+        val primaryBarcodes = decodeBitmapPixels(pixels, width, height, request)
+        if (primaryBarcodes.isNotEmpty()) {
+            return Result.success(BarcodeFrameResult(primaryBarcodes, width, height))
         }
-        val mapped = rawList.map { raw ->
+        if (shouldTryOrthogonalOneD(request)) {
+            val orthoBarcodes = decodeOrthogonalBitmapOneD(pixels, width, height, request)
+            if (orthoBarcodes.isNotEmpty()) {
+                return Result.success(BarcodeFrameResult(orthoBarcodes, width, height))
+            }
+        }
+        Result.failure(ScanXException.NotFound())
+    }
+
+    private fun decodeBitmapPixels(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        request: BarcodeDecodeRequest,
+    ): List<BarcodeData> {
+        val luminanceSource = RGBLuminanceSource(width, height, pixels)
+        return decodeRawList(luminanceSource, request).map { raw ->
             raw.toBarcodeData(
                 source = ScanSource.GALLERY,
                 offsetX = 0f,
@@ -189,7 +204,35 @@ class ZxingJavaDecoder : BarcodeDecoder {
                 uprightHeight = height,
             )
         }
-        Result.success(BarcodeFrameResult(mapped, width, height))
+    }
+
+    private fun decodeOrthogonalBitmapOneD(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        request: BarcodeDecodeRequest,
+    ): List<BarcodeData> {
+        val rotated = rotatePixels90(pixels, width, height)
+        val rotatedSource = RGBLuminanceSource(height, width, rotated)
+        return decodeRawList(rotatedSource, request).map { raw ->
+            raw.toBarcodeDataFromRotated90(
+                source = ScanSource.GALLERY,
+                uprightWidth = width,
+                uprightHeight = height,
+            )
+        }
+    }
+
+    private fun rotatePixels90(pixels: IntArray, width: Int, height: Int): IntArray {
+        val output = IntArray(pixels.size)
+        for (y in 0 until height) {
+            val srcRow = y * width
+            val dstCol = height - 1 - y
+            for (x in 0 until width) {
+                output[x * height + dstCol] = pixels[srcRow + x]
+            }
+        }
+        return output
     }
 
     private fun decodeRawList(

@@ -10,6 +10,7 @@
     <string name="scanx_flash_off">Flashlight</string>
     <string name="scanx_low_light_prompt">Tap to turn on light</string>
     <string name="scanx_gallery">Gallery</string>
+    <string name="scanx_gallery_unavailable">No gallery or file picker available on this device</string>
     <string name="scanx_back">Back</string>
     <string name="scanx_decode_image_failed">No barcode found in the selected image</string>
     <string name="scanx_camera_unavailable">Unable to open camera. Please check permissions or retry.</string>

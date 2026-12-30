@@ -1,6 +1,7 @@
 package com.yzq.scanx.view
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.util.AttributeSet
 import android.util.Log
 import android.view.GestureDetector
@@ -26,6 +27,7 @@ import com.yzq.scanx.core.decoder.PreviewCoordinateMapper
 import com.yzq.scanx.core.feedback.ScanFeedbackManager
 import com.yzq.scanx.core.model.BarcodeData
 import com.yzq.scanx.core.model.BarcodeFrameResult
+import com.yzq.scanx.core.model.CameraLensFacing
 import com.yzq.scanx.core.model.ScanConfig
 import com.yzq.scanx.core.model.ScanError
 import com.yzq.scanx.core.model.ScanOverlayStyle
@@ -259,6 +261,7 @@ class BarcodeScannerView @JvmOverloads constructor(
                 analyzer = analyzer,
                 engineName = engineName,
                 resolutionMode = config.resolutionMode,
+                cameraSelector = CameraSessionController.resolveCameraSelector(config.lensFacing),
             )
             val result = cameraController.bind(request)
             if (result.isFailure) {
@@ -297,6 +300,13 @@ class BarcodeScannerView @JvmOverloads constructor(
     fun resetDeduplication() {
         activeAnalyzer?.resetDeduplication()
     }
+
+    /**
+     * 截取当前相机预览画面快照，便于业务方在扫码成功后自行留档、打水印或上传
+     *
+     * 仅在主动调用时从预览视图读取位图，零常驻内存开销，无需额外存储权限。
+     */
+    fun capturePreviewSnapshot(): Bitmap? = previewView.bitmap
 
     /** 主动释放相机、解码器及反馈资源 */
     fun release() {
@@ -420,6 +430,7 @@ class BarcodeScannerView @JvmOverloads constructor(
                 viewHeight = viewHeight,
                 scaleMode = PreviewCoordinateMapper.ScaleMode.FILL_CENTER,
                 minMarkerDistancePx = resources.displayMetrics.density * MIN_MARKER_GAP_DP,
+                mirrorHorizontal = activeConfig.lensFacing == CameraLensFacing.FRONT,
             ),
             isAlreadyScannedProvider = isAlreadyScanned,
         )

@@ -31,7 +31,7 @@ import com.yzq.scanx.core.model.ScanOverlayPreset
 import com.yzq.scanx.core.model.ScanOverlayStyle
 
 /**
- * 纯 Compose Canvas 绘制的现代扫描取景框，支持 4 套视觉预设与一维码宽矩形比例
+ * 纯 Compose Canvas 绘制的现代扫描取景框，支持 5 套视觉预设与一维码宽矩形比例
  *
  * @param modifier 修饰符
  * @param style 颜色、预设、宽高比与圆角配置
@@ -86,10 +86,18 @@ fun ScanOverlay(
             )
         }
         drawRoundedCorners(frameRect, cornerRadiusPx, Color(style.cornerColor))
-        if (style.preset == ScanOverlayPreset.MODERN_BEAM) {
-            drawModernBeam(frameRect, cornerRadiusPx, Color(style.scanLineColor), lineProgress)
-        } else {
-            drawClassicScanLine(frameRect, Color(style.scanLineColor), lineProgress)
+        when (style.preset) {
+            ScanOverlayPreset.MODERN_BEAM -> {
+                drawModernBeam(frameRect, cornerRadiusPx, Color(style.scanLineColor), lineProgress)
+            }
+
+            ScanOverlayPreset.GRID_BEAM -> {
+                drawGridBeam(frameRect, cornerRadiusPx, Color(style.scanLineColor), lineProgress)
+            }
+
+            else -> {
+                drawClassicScanLine(frameRect, Color(style.scanLineColor), lineProgress)
+            }
         }
     }
 }
@@ -198,6 +206,64 @@ private fun DrawScope.drawModernBeam(
             size = Size(lineWidth, lineHeight),
             cornerRadius = CornerRadius(lineHeight / 2f, lineHeight / 2f),
         )
+    }
+}
+
+private fun DrawScope.drawGridBeam(
+    frameRect: Rect,
+    radiusPx: Float,
+    lineColor: Color,
+    progress: Float,
+) {
+    val lineHeight = 2.6.dp.toPx()
+    val inset = 4.dp.toPx()
+    val bandWidth = (frameRect.width - inset * 2f).coerceAtLeast(0f)
+    val bandHeight = (frameRect.height * 0.30f).coerceIn(56.dp.toPx(), 112.dp.toPx())
+    val travel = (frameRect.height - lineHeight - 12.dp.toPx()).coerceAtLeast(0f)
+    val y = frameRect.top + 6.dp.toPx() + travel * progress
+    val bandTop = (y - bandHeight).coerceAtLeast(frameRect.top)
+    val left = frameRect.left + inset
+    val right = frameRect.right - inset
+
+    val frameClip = Path().apply {
+        addRoundRect(RoundRect(frameRect, CornerRadius(radiusPx, radiusPx)))
+    }
+    val gridPath = buildGridPath(left, bandTop, right, y, 14.dp.toPx().coerceAtLeast(1f))
+    val fillBrush = Brush.verticalGradient(listOf(Color.Transparent, lineColor.copy(alpha = 0.19f)), bandTop, y)
+    val gridBrush = Brush.verticalGradient(listOf(Color.Transparent, lineColor.copy(alpha = 0.58f)), bandTop, y)
+    val barBrush = Brush.horizontalGradient(listOf(Color.Transparent, lineColor, Color.Transparent), left, right)
+    clipPath(frameClip) {
+        drawRect(brush = fillBrush, topLeft = Offset(left, bandTop), size = Size(bandWidth, (y - bandTop).coerceAtLeast(0f)))
+        drawPath(path = gridPath, brush = gridBrush, style = Stroke(width = 1.dp.toPx()))
+        drawRoundRect(
+            brush = barBrush,
+            topLeft = Offset(left, y),
+            size = Size(bandWidth, lineHeight),
+            cornerRadius = CornerRadius(lineHeight / 2f, lineHeight / 2f),
+        )
+    }
+}
+
+private fun buildGridPath(
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
+    cellStep: Float,
+): Path {
+    return Path().apply {
+        var x = left + cellStep
+        while (x < right) {
+            moveTo(x, top)
+            lineTo(x, bottom)
+            x += cellStep
+        }
+        var rowY = bottom - cellStep
+        while (rowY > top) {
+            moveTo(left, rowY)
+            lineTo(right, rowY)
+            rowY -= cellStep
+        }
     }
 }
 

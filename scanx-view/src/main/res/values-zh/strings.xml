@@ -10,6 +10,7 @@
     <string name="scanx_flash_off">手电筒</string>
     <string name="scanx_low_light_prompt">环境较暗，轻触照亮</string>
     <string name="scanx_gallery">相册</string>
+    <string name="scanx_gallery_unavailable">当前设备未找到可用的相册或图片选择器</string>
     <string name="scanx_back">返回</string>
     <string name="scanx_decode_image_failed">未在所选图片中识别到有效条码</string>
     <string name="scanx_camera_unavailable">无法打开相机，请检查设备状态或相机权限</string>

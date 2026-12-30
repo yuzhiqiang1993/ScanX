@@ -3,7 +3,6 @@ package com.yzq.scanx.compose
 import android.content.Context
 import android.util.Log
 import android.view.View
-import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.SurfaceRequest
@@ -21,6 +20,7 @@ import com.yzq.scanx.core.decoder.PreviewCoordinateMapper
 import com.yzq.scanx.core.feedback.ScanFeedbackManager
 import com.yzq.scanx.core.model.BarcodeData
 import com.yzq.scanx.core.model.BarcodeFrameResult
+import com.yzq.scanx.core.model.CameraLensFacing
 import com.yzq.scanx.core.model.NormalizedRect
 import com.yzq.scanx.core.model.ScanConfig
 import com.yzq.scanx.core.model.ScanError
@@ -204,7 +204,7 @@ class BarcodeScannerState internal constructor(
             analyzer = analyzer,
             engineName = resolvedDecoder.name,
             resolutionMode = config.resolutionMode,
-            cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA,
+            cameraSelector = CameraSessionController.resolveCameraSelector(config.lensFacing),
         )
         val result = cameraController.bind(bindRequest)
         if (result.isFailure) {
@@ -338,6 +338,7 @@ class BarcodeScannerState internal constructor(
                 viewHeight = height,
                 scaleMode = PreviewCoordinateMapper.ScaleMode.FILL_CENTER,
                 minMarkerDistancePx = density * MIN_MARKER_GAP_DP,
+                mirrorHorizontal = activeConfig.lensFacing == CameraLensFacing.FRONT,
             ),
             isAlreadyScannedProvider = isAlreadyScanned,
         )

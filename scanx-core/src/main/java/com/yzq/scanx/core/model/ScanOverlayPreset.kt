@@ -7,6 +7,9 @@ enum class ScanOverlayPreset {
     /** 现代渐变扫描光束 + 柔和暗罩 + 呼吸四角（默认） */
     MODERN_BEAM,
 
+    /** 网格渐变扫光波（类支付宝风格）+ 柔和暗罩 + 呼吸四角 */
+    GRID_BEAM,
+
     /** 经典四角 + 细取景边框 + 激光扫线 */
     CLASSIC_FRAME,
 

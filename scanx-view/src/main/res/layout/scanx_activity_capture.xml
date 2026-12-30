@@ -144,6 +144,14 @@
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
+
+        <!-- 可选底部自定义扩展槽位（子类通过 onCreateBottomExtensionView 挂载，如手动输入入口） -->
+        <FrameLayout
+            android:id="@+id/scanxCustomBottomSlot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:visibility="gone" />
     </LinearLayout>
 
 </FrameLayout>

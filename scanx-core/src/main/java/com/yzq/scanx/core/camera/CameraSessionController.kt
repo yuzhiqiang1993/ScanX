@@ -18,6 +18,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import com.yzq.scanx.core.BuildConfig
 import com.yzq.scanx.core.model.AnalysisResolutionMode
+import com.yzq.scanx.core.model.CameraLensFacing
 import com.yzq.scanx.core.model.ScanXException
 import java.io.Closeable
 import java.util.concurrent.ExecutorService
@@ -371,5 +372,13 @@ class CameraSessionController(
         private const val AUTO_CANCEL_FOCUS_SECONDS = 3L
         private const val DOUBLE_TAP_ZOOM_RATIO = 2.0f
         private const val DOUBLE_TAP_RESET_THRESHOLD = 1.45f
+
+        /** 将 [CameraLensFacing] 映射为对应的 CameraX [CameraSelector] */
+        fun resolveCameraSelector(lensFacing: CameraLensFacing): CameraSelector {
+            return when (lensFacing) {
+                CameraLensFacing.BACK -> CameraSelector.DEFAULT_BACK_CAMERA
+                CameraLensFacing.FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
+            }
+        }
     }
 }

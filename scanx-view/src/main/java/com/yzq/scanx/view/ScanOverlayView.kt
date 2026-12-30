@@ -5,17 +5,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
-import androidx.core.graphics.withClip
 import androidx.core.view.isVisible
 import com.yzq.scanx.core.model.BarcodeData
 import com.yzq.scanx.core.model.NormalizedRect
@@ -27,7 +24,7 @@ import com.yzq.scanx.core.model.TrackedBarcode
 /**
  * 现代扫描取景与交互覆盖层（实现 [ScannerOverlay] 协议）
  *
- * 内置 4 套预设视觉（现代渐变光束、经典边框、iOS 贴附追踪、极简态），支持一维码宽矩形取景框、
+ * 内置 5 套预设视觉（现代渐变光束、网格扫光、经典边框、iOS 贴附追踪、极简态），支持一维码宽矩形取景框、
  * 平滑贴附四角框、iOS 悬浮胶囊点击确认、多码冻结呼吸标点选择与点击对焦指示圈。
  */
 class ScanOverlayView @JvmOverloads constructor(
@@ -40,15 +37,13 @@ class ScanOverlayView @JvmOverloads constructor(
     private val framingRect = RectF()
     private val maskPath = Path()
     private val cornerPath = Path()
-    private val beamClipPath = Path()
 
     private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val scanLinePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val scanTailPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    private val beamRenderer = OverlayBeamRenderer(context)
     private val trackingRenderer = OverlayTrackingRenderer(context)
 
     private var scanLineProgress: Float = 0f
@@ -218,20 +213,24 @@ class ScanOverlayView @JvmOverloads constructor(
         when (style.preset) {
             ScanOverlayPreset.MODERN_BEAM -> {
                 if (!framingRect.isEmpty) {
-                    drawRoundedMask(canvas)
-                    drawRoundedBorder(canvas)
-                    drawRoundedCorners(canvas)
-                    drawModernBeam(canvas)
+                    drawFramedChrome(canvas)
+                    beamRenderer.drawModernBeam(canvas, framingRect, style, scanLineProgress)
+                    drawHintText(canvas, framingRect.bottom + dpToPx(HINT_TOP_MARGIN_DP))
+                }
+            }
+
+            ScanOverlayPreset.GRID_BEAM -> {
+                if (!framingRect.isEmpty) {
+                    drawFramedChrome(canvas)
+                    beamRenderer.drawGridBeam(canvas, framingRect, style, scanLineProgress)
                     drawHintText(canvas, framingRect.bottom + dpToPx(HINT_TOP_MARGIN_DP))
                 }
             }
 
             ScanOverlayPreset.CLASSIC_FRAME -> {
                 if (!framingRect.isEmpty) {
-                    drawRoundedMask(canvas)
-                    drawRoundedBorder(canvas)
-                    drawRoundedCorners(canvas)
-                    drawClassicLine(canvas)
+                    drawFramedChrome(canvas)
+                    beamRenderer.drawClassicLine(canvas, framingRect, scanLineProgress)
                     drawHintText(canvas, framingRect.bottom + dpToPx(HINT_TOP_MARGIN_DP))
                 }
             }
@@ -244,75 +243,14 @@ class ScanOverlayView @JvmOverloads constructor(
         }
     }
 
-    private fun drawRoundedMask(canvas: Canvas) {
+    private fun drawFramedChrome(canvas: Canvas) {
         canvas.drawPath(maskPath, maskPaint)
-    }
-
-    private fun drawRoundedBorder(canvas: Canvas) {
         val borderColor = style.frameBorderColor
         if (borderColor != null) {
             val radius = dpToPx(style.frameCornerRadiusDp)
             canvas.drawRoundRect(framingRect, radius, radius, borderPaint)
         }
-    }
-
-    private fun drawRoundedCorners(canvas: Canvas) {
         canvas.drawPath(cornerPath, cornerPaint)
-    }
-
-    private fun drawModernBeam(canvas: Canvas) {
-        val inset = dpToPx(SCAN_LINE_INSET_DP)
-        val lineHeight = dpToPx(SCAN_LINE_HEIGHT_DP)
-        val tailHeight = (framingRect.height() * 0.16f).coerceIn(dpToPx(24f), dpToPx(52f))
-        val travel = (framingRect.height() - lineHeight - dpToPx(12f)).coerceAtLeast(0f)
-        val y = framingRect.top + dpToPx(6f) + travel * scanLineProgress
-
-        val clipRadius = dpToPx(style.frameCornerRadiusDp)
-        beamClipPath.reset()
-        beamClipPath.addRoundRect(framingRect, clipRadius, clipRadius, Path.Direction.CW)
-
-        val beamTailTop = (y - tailHeight).coerceAtLeast(framingRect.top)
-        val baseColor = style.scanLineColor
-        val r = Color.red(baseColor)
-        val g = Color.green(baseColor)
-        val b = Color.blue(baseColor)
-        scanTailPaint.shader = LinearGradient(
-            0f,
-            beamTailTop,
-            0f,
-            y,
-            intArrayOf(Color.argb(0, r, g, b), Color.argb(90, r, g, b)),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        canvas.withClip(beamClipPath) {
-            drawRect(framingRect.left + inset, beamTailTop, framingRect.right - inset, y, scanTailPaint)
-            drawRoundRect(
-                framingRect.left + inset,
-                y,
-                framingRect.right - inset,
-                y + lineHeight,
-                lineHeight / 2f,
-                lineHeight / 2f,
-                scanLinePaint,
-            )
-        }
-    }
-
-    private fun drawClassicLine(canvas: Canvas) {
-        val inset = dpToPx(SCAN_LINE_INSET_DP)
-        val lineHeight = dpToPx(SCAN_LINE_HEIGHT_DP)
-        val travel = (framingRect.height() - lineHeight).coerceAtLeast(0f)
-        val y = framingRect.top + travel * scanLineProgress
-        canvas.drawRoundRect(
-            framingRect.left + inset,
-            y,
-            framingRect.right - inset,
-            y + lineHeight,
-            lineHeight / 2f,
-            lineHeight / 2f,
-            scanLinePaint,
-        )
     }
 
     private fun drawHintText(canvas: Canvas, baselineTopY: Float) {
@@ -338,9 +276,6 @@ class ScanOverlayView @JvmOverloads constructor(
         borderPaint.style = Paint.Style.STROKE
         borderPaint.strokeWidth = dpToPx(BORDER_STROKE_DP)
         borderPaint.color = style.frameBorderColor ?: Color.TRANSPARENT
-
-        scanLinePaint.style = Paint.Style.FILL
-        scanTailPaint.style = Paint.Style.FILL
 
         hintPaint.color = HINT_TEXT_COLOR
         hintPaint.textAlign = Paint.Align.CENTER
@@ -414,24 +349,7 @@ class ScanOverlayView @JvmOverloads constructor(
     }
 
     private fun updateScanLineShader() {
-        if (framingRect.isEmpty) {
-            return
-        }
-        val transparentColor = Color.argb(
-            0,
-            Color.red(style.scanLineColor),
-            Color.green(style.scanLineColor),
-            Color.blue(style.scanLineColor),
-        )
-        scanLinePaint.shader = LinearGradient(
-            framingRect.left,
-            0f,
-            framingRect.right,
-            0f,
-            intArrayOf(transparentColor, style.scanLineColor, transparentColor),
-            floatArrayOf(0f, 0.5f, 1f),
-            Shader.TileMode.CLAMP,
-        )
+        beamRenderer.updateLineShader(framingRect, style)
     }
 
     private fun resolveHintText(overlayStyle: ScanOverlayStyle): String {
@@ -484,8 +402,6 @@ class ScanOverlayView @JvmOverloads constructor(
         private const val MIN_CORNER_DP = 18f
         private const val MAX_CORNER_DP = 32f
         private const val MIN_FRAME_SIDE_DP = 160f
-        private const val SCAN_LINE_HEIGHT_DP = 2.6f
-        private const val SCAN_LINE_INSET_DP = 10f
         private const val HINT_TOP_MARGIN_DP = 22f
         private const val HINT_TEXT_SP = 13f
         private const val HINT_TEXT_COLOR = 0xE6FFFFFF.toInt()

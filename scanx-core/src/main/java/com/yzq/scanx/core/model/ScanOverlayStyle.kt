@@ -7,7 +7,7 @@ import kotlinx.parcelize.Parcelize
 /**
  * 扫描框与贴附追踪视觉样式配置
  *
- * @property preset 内置视觉预设风格（现代光束、经典边框、iOS 贴附追踪、极简态）
+ * @property preset 内置视觉预设风格（现代光束、网格扫光、经典边框、iOS 贴附追踪、极简态）
  * @property cornerColor 四角高亮色
  * @property scanLineColor 扫描线/光束主色
  * @property frameBorderColor 取景框细边框颜色，为 null 时不绘制
@@ -187,6 +187,12 @@ data class ScanOverlayStyle(
             .preset(ScanOverlayPreset.IOS_TRACKING)
             .trackingBoxColor(DEFAULT_TRACKING_BOX_COLOR)
             .showTrackingBox(true)
+            .build()
+
+        /** 科技感网格扫描波快捷预设 */
+        @JvmStatic
+        fun gridScanPreset(): ScanOverlayStyle = Builder()
+            .preset(ScanOverlayPreset.GRID_BEAM)
             .build()
     }
 }

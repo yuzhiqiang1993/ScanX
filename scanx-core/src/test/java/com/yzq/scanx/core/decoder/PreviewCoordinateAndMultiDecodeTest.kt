@@ -3,6 +3,8 @@ package com.yzq.scanx.core.decoder
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import androidx.camera.core.CameraSelector
+import com.yzq.scanx.core.camera.CameraSessionController
 import com.yzq.scanx.core.encode.BarcodeOptions
 import com.yzq.scanx.core.encode.QrCodeGenerator
 import com.yzq.scanx.core.encode.QrCodeOptions
@@ -10,8 +12,12 @@ import com.yzq.scanx.core.model.BarcodeData
 import com.yzq.scanx.core.model.BarcodeDecodeRequest
 import com.yzq.scanx.core.model.BarcodeFormat
 import com.yzq.scanx.core.model.BarcodeFrameResult
+import com.yzq.scanx.core.model.CameraLensFacing
 import com.yzq.scanx.core.model.LuminanceFrame
 import com.yzq.scanx.core.model.NormalizedRect
+import com.yzq.scanx.core.model.ScanConfig
+import com.yzq.scanx.core.model.ScanOverlayPreset
+import com.yzq.scanx.core.model.ScanOverlayStyle
 import kotlin.math.hypot
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -131,5 +137,99 @@ class PreviewCoordinateAndMultiDecodeTest {
         assertTrue(result.isSuccess)
         assertEquals("VERTICAL-1D-9988", result.getOrThrow().barcodes.first().content)
         assertEquals(BarcodeFormat.CODE_128, result.getOrThrow().barcodes.first().format)
+    }
+
+    @Test
+    fun `ZxingJavaDecoder decodes vertical 90-degree CODE_128 bitmap via orthogonal fallback`() = runTest {
+        val horizontal = QrCodeGenerator.generateBarcode(
+            content = "GALLERY-VERT-1D",
+            options = BarcodeOptions(format = BarcodeFormat.CODE_128, widthPx = 520, heightPx = 180),
+        ).getOrThrow()
+        val srcW = horizontal.width
+        val srcH = horizontal.height
+        val srcPixels = IntArray(srcW * srcH)
+        horizontal.getPixels(srcPixels, 0, srcW, 0, 0, srcW, srcH)
+
+        // 逆时针旋转 90° 构造竖向条码位图（尺寸 srcH x srcW），验证纯 Java 位图链路自动顺时针 90° 补解
+        val vertW = srcH
+        val vertH = srcW
+        val vertPixels = IntArray(vertW * vertH)
+        for (y in 0 until srcH) {
+            for (x in 0 until srcW) {
+                vertPixels[(srcW - 1 - x) * vertW + y] = srcPixels[y * srcW + x]
+            }
+        }
+        val verticalBitmap = Bitmap.createBitmap(vertW, vertH, Bitmap.Config.ARGB_8888)
+        verticalBitmap.setPixels(vertPixels, 0, vertW, 0, 0, vertW, vertH)
+
+        val decoder = ZxingJavaDecoder()
+        val result = decoder.decodeBitmapAll(
+            bitmap = verticalBitmap,
+            request = BarcodeDecodeRequest(
+                formats = BarcodeFormat.ONE_D,
+                enableOneDMultiOrientation = true,
+            ),
+        )
+        assertTrue(result.isSuccess)
+        val barcode = result.getOrThrow().barcodes.first()
+        assertEquals("GALLERY-VERT-1D", barcode.content)
+        assertEquals(BarcodeFormat.CODE_128, barcode.format)
+        assertTrue(barcode.boundingBox?.isValid() == true)
+    }
+
+    @Test
+    fun `mapNormalizedPoint mirrors horizontal coordinates when front camera mirroring is enabled`() {
+        val backMetrics = PreviewCoordinateMapper.ViewportMetrics(
+            frameWidth = 1000,
+            frameHeight = 1000,
+            viewWidth = 1000f,
+            viewHeight = 1000f,
+            mirrorHorizontal = false,
+        )
+        val frontMetrics = backMetrics.copy(mirrorHorizontal = true)
+
+        val backPoint = PreviewCoordinateMapper.mapNormalizedPoint(0.2f, 0.3f, backMetrics)
+        val frontPoint = PreviewCoordinateMapper.mapNormalizedPoint(0.2f, 0.3f, frontMetrics)
+        assertEquals(200f, backPoint.x, 0.5f)
+        assertEquals(800f, frontPoint.x, 0.5f)
+        assertEquals(300f, frontPoint.y, 0.5f)
+
+        val code = BarcodeData(
+            content = "FRONT-CAM",
+            format = BarcodeFormat.QR_CODE,
+            boundingBox = NormalizedRect(0.1f, 0.2f, 0.3f, 0.4f),
+        )
+        val tracked = PreviewCoordinateMapper.mapFrameToTracked(
+            frameResult = BarcodeFrameResult(listOf(code), frameWidth = 1000, frameHeight = 1000),
+            viewport = PreviewCoordinateMapper.TrackingViewport(
+                viewWidth = 1000f,
+                viewHeight = 1000f,
+                mirrorHorizontal = true,
+            ),
+        ).first()
+        assertEquals(700f, tracked.boundingBox.left, 0.5f)
+        assertEquals(900f, tracked.boundingBox.right, 0.5f)
+        assertEquals(800f, tracked.markerX, 0.5f)
+    }
+
+    @Test
+    fun `ScanConfig lensFacing and gridScanPreset build expected defaults`() {
+        val defaultConfig = ScanConfig()
+        assertEquals(CameraLensFacing.BACK, defaultConfig.lensFacing)
+
+        val frontGridConfig = ScanConfig.create {
+            lensFacing(CameraLensFacing.FRONT)
+            overlayStyle(ScanOverlayStyle.gridScanPreset())
+        }
+        assertEquals(CameraLensFacing.FRONT, frontGridConfig.lensFacing)
+        assertEquals(ScanOverlayPreset.GRID_BEAM, frontGridConfig.overlayStyle.preset)
+        assertEquals(
+            CameraSelector.DEFAULT_FRONT_CAMERA,
+            CameraSessionController.resolveCameraSelector(CameraLensFacing.FRONT),
+        )
+        assertEquals(
+            CameraSelector.DEFAULT_BACK_CAMERA,
+            CameraSessionController.resolveCameraSelector(CameraLensFacing.BACK),
+        )
     }
 }
