@@ -1,9 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Zxing</string>
-    <string name="title_home">Home</string>
-    <string name="title_dashboard">Dashboard</string>
-    <string name="title_notifications">Notifications</string>
-
-    <!-- TODO: Remove or change this placeholder text -->
-    <string name="hello_blank_fragment">Hello blank fragment</string>
+    <string name="app_name">ZXing 3.0</string>
+    <string name="sample_subtitle">CameraX · ZXing-C++ · ML Kit · Compose</string>
+    <string name="sample_section_engine">解码引擎</string>
+    <string name="sample_section_scan">扫码入口</string>
+    <string name="sample_section_result">最近结果</string>
+    <string name="sample_section_generate">生码与自测</string>
+    <string name="sample_fullscreen_scan">全屏识别（关闭则仅识别框内）</string>
+    <string name="sample_btn_capture">全屏扫一扫</string>
+    <string name="sample_btn_compose">Compose 扫码</string>
+    <string name="sample_btn_embedded">内嵌 View 连续扫码</string>
+    <string name="sample_btn_fragment">Fragment 扫码</string>
+    <string name="sample_btn_gallery">相册免权限识图</string>
+    <string name="sample_result_empty">暂无扫码记录</string>
+    <string name="sample_input_hint">输入要编码的内容或网址</string>
+    <string name="sample_default_qr_text">https://github.com/yuzhiqiang1993/zxing</string>
+    <string name="sample_btn_gen_qr">生成二维码</string>
+    <string name="sample_btn_gen_logo">带 Logo</string>
+    <string name="sample_btn_gen_barcode">CODE_128</string>
+    <string name="sample_btn_verify_decode">用当前引擎解码预览图</string>
+    <string name="sample_embedded_title">内嵌 View 连续扫码</string>
+    <string name="sample_fragment_title">Fragment 扫码演示</string>
+    <string name="sample_engine_zxing_cpp">ZXing-C++</string>
+    <string name="sample_engine_mlkit">ML Kit</string>
+    <string name="sample_engine_zxing_java">ZXing Java</string>
+    <string name="sample_result_meta_fmt">%1$s · %2$s · %3$s</string>
+    <string name="sample_fragment_result_fmt">[%1$s] %2$s</string>
+    <string name="sample_pause">暂停</string>
+    <string name="sample_resume">继续</string>
+    <string name="sample_torch">手电筒</string>
+    <string name="sample_permission_needed">请先授予相机权限</string>
+    <string name="sample_cancelled">已取消扫码</string>
+    <string name="sample_decode_failed">未识别到条码</string>
+    <string name="sample_generated_preview">生成的二维码或条码预览图</string>
+    <string name="sample_back">返回</string>
 </resources>

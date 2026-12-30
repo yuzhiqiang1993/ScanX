@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnFragmentLaunchScan"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:text="@string/sample_btn_capture" />
+
+    <TextView
+        android:id="@+id/tvFragmentResult"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/sample_result_empty"
+        android:textColor="@color/sample_text_secondary"
+        android:textSize="14sp" />
+</LinearLayout>
