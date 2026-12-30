@@ -1,9 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Zxing</string>
-    <string name="title_home">Home</string>
-    <string name="title_dashboard">Dashboard</string>
-    <string name="title_notifications">Notifications</string>
+    <string name="app_name">ScanX</string>
+    <string name="sample_version_tag">3.0</string>
+    <string name="sample_btn_capture">开始扫一扫</string>
+    <string name="sample_btn_copy">复制</string>
+    <string name="sample_copied">已复制到剪贴板</string>
+    <string name="sample_result_empty">扫一个码，结果会显示在这里</string>
+    <string name="sample_active_engine_fmt">当前引擎 · %1$s</string>
 
-    <!-- TODO: Remove or change this placeholder text -->
-    <string name="hello_blank_fragment">Hello blank fragment</string>
+    <!-- 首页场景分组标题 -->
+    <string name="sample_group_scenarios">扫码场景</string>
+    <string name="sample_group_integration">集成与定制</string>
+    <string name="sample_group_tools">识图与生码</string>
+
+    <!-- 场景路由标题与副标题 -->
+    <string name="sample_row_multi_title">多码同屏选择</string>
+    <string name="sample_row_multi_desc">同帧识别多个码，冻结画面点圆点选码</string>
+
+    <string name="sample_row_ios_title">iOS 贴附确认</string>
+    <string name="sample_row_ios_desc">无遮罩沉浸预览，贴附四角框后轻触确认</string>
+
+    <string name="sample_row_1d_title">一维码宽框</string>
+    <string name="sample_row_1d_desc">1080p 清晰度，兼容横竖方向条码</string>
+
+    <string name="sample_row_zoom_title">远距离自动变焦</string>
+    <string name="sample_row_zoom_desc">小码自动拉近放大，支持双击 1x/2x 切换</string>
+
+    <string name="sample_row_embedded_title">内嵌 View 连续扫码</string>
+    <string name="sample_row_embedded_desc">4 种去重策略热切换与盘点重置</string>
+
+    <string name="sample_row_compose_title">Compose 原生扫码</string>
+    <string name="sample_row_compose_desc">CameraXViewfinder 搭配自定义插槽 HUD</string>
+
+    <string name="sample_row_custom_title">自定义覆盖层</string>
+    <string name="sample_row_custom_desc">继承 CaptureActivity 替换覆盖层</string>
+
+    <string name="sample_row_fragment_title">Fragment 直接接入</string>
+    <string name="sample_row_fragment_desc">无需宿主 Activity 转发回调结果</string>
+
+    <string name="sample_row_gallery_title">相册识图</string>
+    <string name="sample_row_gallery_desc">Photo Picker 免存储权限，支持单图多码</string>
+
+    <string name="sample_row_generate_title">生码与多码验码</string>
+    <string name="sample_row_generate_desc">生成单码 / 双码测试图，并用当前引擎验码</string>
+
+    <!-- 多码扫码页 -->
+    <string name="sample_multi_title">多码同屏选择</string>
+    <string name="sample_multi_status_idle">对准多个码，识别到 2 个以上自动定格选码</string>
+    <string name="sample_multi_status_tracking">实时追踪到 %1$d 个码</string>
+    <string name="sample_multi_status_frozen">画面已定格，点圆点选码或点下方重扫</string>
+    <string name="sample_multi_btn_gallery">相册多码</string>
+    <string name="sample_multi_btn_target">多码靶纸</string>
+    <string name="sample_multi_btn_rescan">重新扫描</string>
+    <string name="sample_multi_empty_result">选中任意圆点或从相册选多码图后，这里显示结果</string>
+    <string name="sample_multi_target_title">多码测试靶纸</string>
+    <string name="sample_multi_target_desc">用另一台手机对准下方 4 枚二维码体验同屏多码选点，或直接用当前引擎测这张图</string>
+    <string name="sample_multi_target_decode_now">直接验这张图</string>
+    <string name="sample_multi_target_close">关闭</string>
+
+    <!-- 生码验码页 -->
+    <string name="sample_generate_title">生码与多码验码</string>
+    <string name="sample_input_hint">输入网址或任意文本</string>
+    <string name="sample_default_qr_text">https://github.com/yuzhiqiang1993/ScanX</string>
+    <string name="sample_btn_gen_qr">二维码</string>
+    <string name="sample_btn_gen_logo">带 Logo</string>
+    <string name="sample_btn_gen_barcode">CODE_128</string>
+    <string name="sample_btn_gen_multi">双码测试图</string>
+    <string name="sample_btn_verify_decode">用当前引擎验码</string>
+    <string name="sample_generated_preview">生成的二维码或条码预览图</string>
+
+    <!-- 通用与子页 -->
+    <string name="sample_embedded_title">内嵌 View 连续扫码</string>
+    <string name="sample_fragment_title">Fragment 扫码</string>
+    <string name="sample_engine_scanx_cpp">ZXing-C++</string>
+    <string name="sample_engine_mlkit">ML Kit</string>
+    <string name="sample_engine_scanx_java">ZXing Java</string>
+    <string name="sample_result_meta_fmt">%1$s · %2$s · %3$s · %4$s</string>
+    <string name="sample_fragment_result_fmt">[%1$s] %2$s</string>
+    <string name="sample_dedup_cooldown">冷却 1.5s</string>
+    <string name="sample_dedup_session">会话唯一</string>
+    <string name="sample_dedup_disappeared">移出再扫</string>
+    <string name="sample_dedup_none">不去重</string>
+    <string name="sample_reset_dedup">清空去重</string>
+    <string name="sample_pause">暂停</string>
+    <string name="sample_resume">继续</string>
+    <string name="sample_torch">手电筒</string>
+    <string name="sample_permission_needed">先给一下相机权限再扫</string>
+    <string name="sample_cancelled">已取消扫码</string>
+    <string name="sample_decode_failed">图里没认出有效条码</string>
+    <string name="sample_generate_failed">生成失败</string>
+    <string name="sample_back">返回</string>
 </resources>
