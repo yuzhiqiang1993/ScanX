@@ -57,7 +57,7 @@ subprojects {
                     AndroidSingleVariantLibrary(
                         variant = "release",
                         sourcesJar = true,
-                        publishJavadocJar = false,
+                        publishJavadocJar = true,
                     )
                 )
 

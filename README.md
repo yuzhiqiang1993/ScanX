@@ -8,8 +8,8 @@ A modern, multi-engine barcode & QR scanning and generation framework for Androi
 
 **English** · [简体中文](readme/README.zh-CN.md)
 
-[![Android CI](https://img.shields.io/github/actions/workflow/status/yuzhiqiang1993/ScanX/ci.yml?branch=feat%2Fv3&style=flat-square&label=CI)](https://github.com/yuzhiqiang1993/ScanX/actions/workflows/ci.yml)
-[![Maven Central](https://img.shields.io/badge/Maven%20Central-com.xeonyu%3Ascanx-2ea44f?style=flat-square)](https://central.sonatype.com/search?q=com.xeonyu+scanx)
+[![Android CI](https://img.shields.io/github/actions/workflow/status/yuzhiqiang1993/ScanX/ci.yml?branch=master&style=flat-square&label=CI)](https://github.com/yuzhiqiang1993/ScanX/actions/workflows/ci.yml)
+[![Maven Central](https://img.shields.io/maven-central/v/com.xeonyu/scanx-core?style=flat-square&label=Maven%20Central&color=2ea44f)](https://central.sonatype.com/search?q=com.xeonyu+scanx)
 [![API](https://img.shields.io/badge/API-24%2B-10B981?style=flat-square)](https://android-arsenal.com/api?level=24)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?style=flat-square)](https://kotlinlang.org)
 [![License](https://img.shields.io/github/license/yuzhiqiang1993/ScanX?style=flat-square)](LICENSE.txt)
