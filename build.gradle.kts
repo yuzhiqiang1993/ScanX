@@ -70,27 +70,6 @@ subprojects {
                     description.set(
                         project.description ?: "Modern Android barcode scanning and generation library"
                     )
-                    inceptionYear.set("2017")
-                    url.set(providers.gradleProperty("POM_URL"))
-                    licenses {
-                        license {
-                            name.set(providers.gradleProperty("POM_LICENCE_NAME"))
-                            url.set(providers.gradleProperty("POM_LICENCE_URL"))
-                            distribution.set(providers.gradleProperty("POM_LICENCE_DIST"))
-                        }
-                    }
-                    developers {
-                        developer {
-                            id.set(providers.gradleProperty("POM_DEVELOPER_ID"))
-                            name.set(providers.gradleProperty("POM_DEVELOPER_NAME"))
-                            url.set(providers.gradleProperty("POM_DEVELOPER_URL"))
-                        }
-                    }
-                    scm {
-                        url.set(providers.gradleProperty("POM_SCM_URL"))
-                        connection.set(providers.gradleProperty("POM_SCM_CONNECTION"))
-                        developerConnection.set(providers.gradleProperty("POM_SCM_DEV_CONNECTION"))
-                    }
                 }
 
                 publishToMavenCentral()
