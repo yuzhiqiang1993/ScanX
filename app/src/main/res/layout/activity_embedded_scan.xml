@@ -6,14 +6,20 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <com.google.android.material.appbar.MaterialToolbar
-        android:id="@+id/embeddedToolbar"
+    <FrameLayout
+        android:id="@+id/embeddedToolbarContainer"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:background="@color/sample_surface"
-        app:navigationContentDescription="@string/sample_back"
-        app:title="@string/sample_embedded_title"
-        app:titleTextColor="@color/sample_text_primary" />
+        android:layout_height="wrap_content"
+        android:background="@color/sample_surface">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/embeddedToolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            app:navigationContentDescription="@string/sample_back"
+            app:title="@string/sample_embedded_title"
+            app:titleTextColor="@color/sample_text_primary" />
+    </FrameLayout>
 
     <com.yzq.scanx.view.BarcodeScannerView
         android:id="@+id/embeddedScannerView"

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingMultiplier="1.35"
+        android:text="@string/sample_multi_target_desc"
+        android:textColor="@color/sample_text_secondary"
+        android:textSize="13sp" />
+
+    <ImageView
+        android:id="@+id/ivMultiTargetSheet"
+        android:layout_width="match_parent"
+        android:layout_height="260dp"
+        android:layout_marginTop="14dp"
+        android:background="@android:color/white"
+        android:contentDescription="@string/sample_multi_target_title"
+        android:padding="8dp"
+        android:scaleType="fitCenter" />
+</LinearLayout>

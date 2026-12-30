@@ -21,10 +21,10 @@ class FragmentScanActivity : AppCompatActivity() {
         binding = ActivityFragmentScanBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val topBase = binding.fragmentToolbar.paddingTop
+        val topBase = binding.fragmentToolbarContainer.paddingTop
         ViewCompat.setOnApplyWindowInsetsListener(binding.fragmentHostRoot) { rootView, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            binding.fragmentToolbar.updatePadding(top = topBase + bars.top)
+            binding.fragmentToolbarContainer.updatePadding(top = topBase + bars.top)
             insets
         }
 

@@ -19,6 +19,14 @@
         </activity>
 
         <activity
+            android:name=".MultiCodeScanActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".GenerateCodeActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".EmbeddedViewScanActivity"
             android:exported="false" />
 

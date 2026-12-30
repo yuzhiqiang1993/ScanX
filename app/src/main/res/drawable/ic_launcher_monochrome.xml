@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Android 13+ Material You 单色自适应图标：四角取景框 + 居中扫描束 X + 左右极简码纹 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M29,40 L29,32 Q29,29 32,29 L40,29"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,29 L76,29 Q79,29 79,32 L79,40"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M79,68 L79,76 Q79,79 76,79 L68,79"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M40,79 L32,79 Q29,79 29,76 L29,68"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <!-- 居中交叉 X -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M39,38 L46,38 L69,70 L62,70 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M62,38 L69,38 L46,70 L39,70 Z" />
+    <!-- 左侧极简二维码矩阵微标 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M33,51 h3 v3 h-3 z M38,51 h3 v3 h-3 z M35.5,53.5 h3 v3 h-3 z M33,56 h3 v3 h-3 z M38,56 h3 v3 h-3 z" />
+    <!-- 右侧极简条码竖纹 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M68,51 h2 v8 h-2 z M71.5,51 h1.4 v8 h-1.4 z M74.4,51 h2.6 v8 h-2.6 z" />
+</vector>

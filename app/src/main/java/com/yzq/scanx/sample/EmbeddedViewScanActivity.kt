@@ -58,11 +58,11 @@ class EmbeddedViewScanActivity : AppCompatActivity() {
     }
 
     private fun applyWindowInsets() {
-        val topBase = binding.embeddedToolbar.paddingTop
+        val topBase = binding.embeddedToolbarContainer.paddingTop
         val bottomBase = binding.embeddedBottomPanel.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(binding.embeddedRoot) { rootView, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            binding.embeddedToolbar.updatePadding(top = topBase + bars.top)
+            binding.embeddedToolbarContainer.updatePadding(top = topBase + bars.top)
             binding.embeddedBottomPanel.updatePadding(bottom = bottomBase + bars.bottom)
             insets
         }

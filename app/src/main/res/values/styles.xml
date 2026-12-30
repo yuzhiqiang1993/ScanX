@@ -17,15 +17,6 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <style name="SampleChipStyle" parent="Widget.Material3.Chip.Filter">
-        <item name="chipCornerRadius">10dp</item>
-        <item name="chipStrokeWidth">0dp</item>
-        <item name="chipBackgroundColor">@color/sample_chip_bg</item>
-        <item name="android:textColor">@color/sample_chip_text</item>
-        <item name="checkedIconTint">@color/sample_on_primary_container</item>
-        <item name="chipMinTouchTargetSize">40dp</item>
-    </style>
-
     <style name="SampleSubtleButton" parent="Widget.Material3.Button.TonalButton">
         <item name="backgroundTint">@color/sample_surface_subtle</item>
         <item name="android:textColor">@color/sample_text_primary</item>

@@ -6,14 +6,20 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <com.google.android.material.appbar.MaterialToolbar
-        android:id="@+id/fragmentToolbar"
+    <FrameLayout
+        android:id="@+id/fragmentToolbarContainer"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:background="@color/sample_surface"
-        app:navigationContentDescription="@string/sample_back"
-        app:title="@string/sample_fragment_title"
-        app:titleTextColor="@color/sample_text_primary" />
+        android:layout_height="wrap_content"
+        android:background="@color/sample_surface">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/fragmentToolbar"
+            android:layout_width="match_parent"
+            android:layout_height="?attr/actionBarSize"
+            app:navigationContentDescription="@string/sample_back"
+            app:title="@string/sample_fragment_title"
+            app:titleTextColor="@color/sample_text_primary" />
+    </FrameLayout>
 
     <androidx.fragment.app.FragmentContainerView
         android:id="@+id/fragmentContainer"

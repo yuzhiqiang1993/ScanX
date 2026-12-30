@@ -3,12 +3,16 @@ package com.yzq.scanx.sample
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Typeface
 import android.os.Bundle
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
 import androidx.core.content.getSystemService
@@ -21,12 +25,13 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.yzq.scanx.core.model.BarcodeData
 import com.yzq.scanx.sample.databinding.ActivityMainBinding
+import com.yzq.scanx.sample.databinding.ItemSampleRouteBinding
 import com.yzq.scanx.view.CaptureActivity
 import com.yzq.scanx.view.ScanBarcodeContract
 import kotlinx.coroutines.launch
 
 /**
- * ScanX 3.0 综合示例首页（单向状态驱动，仅负责事件派发与状态渲染）
+ * ScanX 3.0 场景路由目录主页（全局引擎切换 + 一键主扫 + 分场景独立示例入口）
  */
 class MainActivity : AppCompatActivity() {
 
@@ -44,7 +49,7 @@ class MainActivity : AppCompatActivity() {
             IntentCompat.getParcelableExtra(intent, CaptureActivity.EXTRA_BARCODE_DATA, BarcodeData::class.java)
         }
         if (activityResult.resultCode == RESULT_OK && data != null) {
-            viewModel.onCustomBarcodeConfirmed(data)
+            viewModel.onBarcodeConfirmed(data)
         }
     }
 
@@ -63,7 +68,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         applyWindowInsets()
-        bindControls()
+        bindHeaderAndPrimaryActions()
+        bindScenarioRoutes()
+        bindIntegrationRoutes()
+        bindToolRoutes()
         observeStateAndEffects()
     }
 
@@ -80,116 +88,168 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun bindControls() {
-        bindSelectors()
-        bindScanEntries()
-        bindGeneratorEntries()
+    private fun bindHeaderAndPrimaryActions() {
+        binding.segEngineCpp.setOnClickListener { clickedView ->
+            viewModel.selectEngine(SampleEngineOption.ZXING_CPP)
+        }
+        binding.segEngineMlKit.setOnClickListener { clickedView ->
+            viewModel.selectEngine(SampleEngineOption.ML_KIT)
+        }
+        binding.segEngineJava.setOnClickListener { clickedView ->
+            viewModel.selectEngine(SampleEngineOption.ZXING_JAVA)
+        }
+        binding.btnFullScreenScan.setOnClickListener { clickedView ->
+            scanLauncher.launch(viewModel.buildDefaultScanConfig())
+        }
         binding.btnCopyResult.setOnClickListener { clickedView ->
             copyLatestResult()
         }
     }
 
-    private fun bindSelectors() {
-        binding.engineChipGroup.setOnCheckedStateChangeListener { group, checkedIds ->
-            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
-            val option = when (checkedId) {
-                R.id.chipMlKit -> MainUiState.EngineOption.ML_KIT
-                R.id.chipZxingJava -> MainUiState.EngineOption.ZXING_JAVA
-                else -> MainUiState.EngineOption.ZXING_CPP
-            }
-            viewModel.selectEngine(option)
-        }
-        binding.presetChipGroup.setOnCheckedStateChangeListener { group, checkedIds ->
-            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
-            val option = when (checkedId) {
-                R.id.chipPresetIos -> MainUiState.PresetOption.IOS
-                R.id.chipPreset1D -> MainUiState.PresetOption.ONE_D
-                R.id.chipPresetClassic -> MainUiState.PresetOption.CLASSIC
-                else -> MainUiState.PresetOption.MODERN
-            }
-            viewModel.selectPreset(option)
-        }
-        binding.fullScreenSwitch.setOnCheckedChangeListener { button, isChecked ->
-            viewModel.setFullScreenScan(isChecked)
-        }
-        binding.autoZoomSwitch.setOnCheckedChangeListener { button, isChecked ->
-            viewModel.setAutoZoomEnabled(isChecked)
-        }
-        binding.multiCodeSwitch.setOnCheckedChangeListener { button, isChecked ->
-            viewModel.setMultiCodeSelectionEnabled(isChecked)
+    private fun bindScenarioRoutes() {
+        setupRouteRow(
+            row = binding.rowMultiCode,
+            spec = RouteRowSpec(
+                iconRes = R.drawable.ic_sample_multi,
+                titleRes = R.string.sample_row_multi_title,
+                subtitleRes = R.string.sample_row_multi_desc,
+                accentIcon = true,
+            ),
+            onClick = {
+                val intent = Intent(this, MultiCodeScanActivity::class.java).apply {
+                    putExtra(EXTRA_FACTORY_CLASS, currentEngineClassName())
+                }
+                startActivity(intent)
+            },
+        )
+        setupRouteRow(
+            row = binding.rowIosTracking,
+            spec = RouteRowSpec(
+                iconRes = R.drawable.ic_sample_tracking,
+                titleRes = R.string.sample_row_ios_title,
+                subtitleRes = R.string.sample_row_ios_desc,
+                accentIcon = true,
+            ),
+            onClick = { scanLauncher.launch(viewModel.buildIosTrackingConfig()) },
+        )
+        setupRouteRow(
+            row = binding.rowOneD,
+            spec = RouteRowSpec(
+                iconRes = R.drawable.ic_sample_barcode,
+                titleRes = R.string.sample_row_1d_title,
+                subtitleRes = R.string.sample_row_1d_desc,
+                accentIcon = true,
+            ),
+            onClick = { scanLauncher.launch(viewModel.buildOneDBarcodeConfig()) },
+        )
+        setupRouteRow(
+            row = binding.rowAutoZoom,
+            spec = RouteRowSpec(
+                iconRes = R.drawable.ic_sample_zoom,
+                titleRes = R.string.sample_row_zoom_title,
+                subtitleRes = R.string.sample_row_zoom_desc,
+                accentIcon = true,
+            ),
+            onClick = { scanLauncher.launch(viewModel.buildAutoZoomConfig()) },
+        )
+    }
+
+    private fun bindIntegrationRoutes() {
+        setupRouteRow(
+            row = binding.rowEmbedded,
+            spec = RouteRowSpec(
+                R.drawable.ic_sample_layers,
+                R.string.sample_row_embedded_title,
+                R.string.sample_row_embedded_desc,
+            ),
+            onClick = { startActivity(buildConfigIntent(EmbeddedViewScanActivity::class.java)) },
+        )
+        setupRouteRow(
+            row = binding.rowCompose,
+            spec = RouteRowSpec(
+                R.drawable.ic_sample_compose,
+                R.string.sample_row_compose_title,
+                R.string.sample_row_compose_desc,
+            ),
+            onClick = { startActivity(buildConfigIntent(ComposeScanActivity::class.java)) },
+        )
+        setupRouteRow(
+            row = binding.rowCustomOverlay,
+            spec = RouteRowSpec(
+                R.drawable.ic_sample_layers,
+                R.string.sample_row_custom_title,
+                R.string.sample_row_custom_desc,
+            ),
+            onClick = { customUiLauncher.launch(buildConfigIntent(CustomStyledCaptureActivity::class.java)) },
+        )
+        setupRouteRow(
+            row = binding.rowFragment,
+            spec = RouteRowSpec(
+                R.drawable.ic_sample_layers,
+                R.string.sample_row_fragment_title,
+                R.string.sample_row_fragment_desc,
+            ),
+            onClick = {
+                val intent = Intent(this, FragmentScanActivity::class.java).apply {
+                    putExtra(EXTRA_FACTORY_CLASS, currentEngineClassName())
+                    putExtra(EXTRA_FULL_SCREEN, true)
+                }
+                startActivity(intent)
+            },
+        )
+    }
+
+    private fun buildConfigIntent(target: Class<*>): Intent {
+        return Intent(this, target).apply {
+            putExtra(CaptureActivity.EXTRA_SCAN_CONFIG, viewModel.buildDefaultScanConfig())
         }
     }
 
-    private fun bindScanEntries() {
-        binding.btnFullScreenScan.setOnClickListener { clickedView ->
-            scanLauncher.launch(viewModel.buildCurrentScanConfig())
-        }
-        binding.btnCustomUiScan.setOnClickListener { clickedView ->
-            val intent = Intent(this, CustomStyledCaptureActivity::class.java).apply {
-                putExtra(CaptureActivity.EXTRA_SCAN_CONFIG, viewModel.buildCurrentScanConfig())
-            }
-            customUiLauncher.launch(intent)
-        }
-        binding.btnComposeScan.setOnClickListener { clickedView ->
-            val intent = Intent(this, ComposeScanActivity::class.java).apply {
-                putExtra(CaptureActivity.EXTRA_SCAN_CONFIG, viewModel.buildCurrentScanConfig())
-            }
-            startActivity(intent)
-        }
-        binding.btnEmbeddedScan.setOnClickListener { clickedView ->
-            val intent = Intent(this, EmbeddedViewScanActivity::class.java).apply {
-                putExtra(CaptureActivity.EXTRA_SCAN_CONFIG, viewModel.buildCurrentScanConfig())
-            }
-            startActivity(intent)
-        }
-        binding.btnFragmentScan.setOnClickListener { clickedView ->
-            val state = viewModel.uiState.value
-            val intent = Intent(this, FragmentScanActivity::class.java).apply {
-                putExtra(EXTRA_FACTORY_CLASS, state.engine.factoryClassName)
-                putExtra(EXTRA_FULL_SCREEN, state.fullScreenScan)
-            }
-            startActivity(intent)
-        }
-        binding.btnGalleryDecode.setOnClickListener { clickedView ->
-            galleryLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
-        }
+    private fun bindToolRoutes() {
+        setupRouteRow(
+            row = binding.rowGallery,
+            spec = RouteRowSpec(
+                R.drawable.ic_sample_gallery,
+                R.string.sample_row_gallery_title,
+                R.string.sample_row_gallery_desc,
+            ),
+            onClick = {
+                galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+        )
+        setupRouteRow(
+            row = binding.rowGenerate,
+            spec = RouteRowSpec(
+                R.drawable.ic_sample_qr,
+                R.string.sample_row_generate_title,
+                R.string.sample_row_generate_desc,
+            ),
+            onClick = {
+                val intent = Intent(this, GenerateCodeActivity::class.java).apply {
+                    putExtra(EXTRA_FACTORY_CLASS, currentEngineClassName())
+                }
+                startActivity(intent)
+            },
+        )
     }
 
-    private fun bindGeneratorEntries() {
-        binding.btnGenerateQr.setOnClickListener { clickedView ->
-            viewModel.generateSingleCode(
-                appContext = applicationContext,
-                rawText = currentInputText(),
-                withLogo = false,
-                isOneD = false,
-            )
-        }
-        binding.btnGenerateQrLogo.setOnClickListener { clickedView ->
-            viewModel.generateSingleCode(
-                appContext = applicationContext,
-                rawText = currentInputText(),
-                withLogo = true,
-                isOneD = false,
-            )
-        }
-        binding.btnGenerateBarcode.setOnClickListener { clickedView ->
-            viewModel.generateSingleCode(
-                appContext = applicationContext,
-                rawText = currentInputText(),
-                withLogo = false,
-                isOneD = true,
-            )
-        }
-        binding.btnGenerateMultiQr.setOnClickListener { clickedView ->
-            viewModel.generateDualQrTestImage(
-                rawText = currentInputText(),
-                fallbackText = getString(R.string.sample_default_qr_text),
-            )
-        }
-        binding.btnVerifyDecode.setOnClickListener { clickedView ->
-            viewModel.verifyGeneratedPreview(getString(R.string.sample_decode_failed))
+    private fun setupRouteRow(
+        row: ItemSampleRouteBinding,
+        spec: RouteRowSpec,
+        onClick: () -> Unit,
+    ) {
+        row.routeIconContainer.setBackgroundResource(
+            if (spec.accentIcon) {
+                R.drawable.bg_sample_icon_accent
+            } else {
+                R.drawable.bg_sample_icon_neutral
+            }
+        )
+        row.routeIcon.setImageResource(spec.iconRes)
+        row.routeTitle.setText(spec.titleRes)
+        row.routeSubtitle.setText(spec.subtitleRes)
+        row.root.setOnClickListener { clickedView ->
+            onClick()
         }
     }
 
@@ -207,25 +267,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderState(state: MainUiState) {
-        val scopeLabel = if (state.fullScreenScan && state.preset != MainUiState.PresetOption.ONE_D) {
-            getString(R.string.sample_scope_full)
-        } else {
-            getString(R.string.sample_scope_box)
-        }
-        binding.tvActiveSummary.text = getString(
-            R.string.sample_active_summary_fmt,
-            state.engine.displayName,
-            state.preset.displayName,
-            scopeLabel,
-        )
+        applySegmentStyle(binding.segEngineCpp, state.engine == SampleEngineOption.ZXING_CPP)
+        applySegmentStyle(binding.segEngineMlKit, state.engine == SampleEngineOption.ML_KIT)
+        applySegmentStyle(binding.segEngineJava, state.engine == SampleEngineOption.ZXING_JAVA)
 
         val result = state.result
-        if (result == null) {
-            binding.tvResultMeta.isVisible = false
-            binding.btnCopyResult.isVisible = false
-            binding.tvResultContent.setText(R.string.sample_result_empty)
-            binding.tvResultContent.setTextColor(getColor(R.color.sample_text_muted))
-        } else {
+        binding.resultBanner.isVisible = result != null
+        if (result != null) {
             binding.tvResultMeta.isVisible = !result.isError
             if (!result.isError) {
                 binding.tvResultMeta.text = getString(
@@ -238,13 +286,18 @@ class MainActivity : AppCompatActivity() {
             }
             binding.btnCopyResult.isVisible = !result.isError
             binding.tvResultContent.text = result.content
-            binding.tvResultContent.setTextColor(getColor(R.color.sample_text_primary))
         }
+    }
 
-        val bitmap = state.generatedBitmap
-        binding.generatedPreviewContainer.isVisible = bitmap != null
-        if (bitmap != null) {
-            binding.ivGeneratedCode.setImageBitmap(bitmap)
+    private fun applySegmentStyle(view: TextView, selected: Boolean) {
+        if (selected) {
+            view.setBackgroundResource(R.drawable.bg_sample_segment_selected)
+            view.setTextColor(getColor(R.color.sample_on_primary_container))
+            view.setTypeface(null, Typeface.BOLD)
+        } else {
+            view.background = null
+            view.setTextColor(getColor(R.color.sample_text_secondary))
+            view.setTypeface(null, Typeface.NORMAL)
         }
     }
 
@@ -253,13 +306,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         when (effect) {
-            is MainEffect.ShowToastRes -> {
-                Toast.makeText(this, effect.messageResId, Toast.LENGTH_SHORT).show()
-            }
-
-            is MainEffect.ShowToastText -> {
-                Toast.makeText(this, effect.message, Toast.LENGTH_SHORT).show()
-            }
+            is MainEffect.ShowToastRes -> Toast.makeText(this, effect.messageResId, Toast.LENGTH_SHORT).show()
+            is MainEffect.ShowToastText -> Toast.makeText(this, effect.message, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -273,7 +321,14 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, R.string.sample_copied, Toast.LENGTH_SHORT).show()
     }
 
-    private fun currentInputText(): String = binding.etEncodeInput.text?.toString().orEmpty()
+    private fun currentEngineClassName(): String = viewModel.uiState.value.engine.factoryClassName
+
+    private data class RouteRowSpec(
+        @param:DrawableRes val iconRes: Int,
+        @param:StringRes val titleRes: Int,
+        @param:StringRes val subtitleRes: Int,
+        val accentIcon: Boolean = false,
+    )
 
     companion object {
         const val EXTRA_FACTORY_CLASS: String = "extra_factory_class"
