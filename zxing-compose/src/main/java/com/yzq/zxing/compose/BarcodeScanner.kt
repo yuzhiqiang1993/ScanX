@@ -5,7 +5,6 @@ import androidx.camera.viewfinder.compose.MutableCoordinateTransformer
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -16,7 +15,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.yzq.zxing.core.decoder.BarcodeDecoder
@@ -27,15 +28,10 @@ import com.yzq.zxing.core.model.ScanError
 /**
  * 基于 `androidx.camera:camera-compose` (`CameraXViewfinder`) 的原生 Jetpack Compose 扫码组件
  *
- * 无 `AndroidView` 套壳，支持点击对焦、双指缩放、可插拔解码器与自定义覆盖层（overlay slot）。
- *
- * @param onBarcodeDetected 条码识别成功回调
- * @param modifier 外层修饰符
- * @param state 扫码状态控制器，默认自动创建并与当前组合生命周期绑定
- * @param config 扫码配置（变更时自动重绑分析器与引擎）
- * @param decoder 可选显式解码器；为 null 时按 [ScanConfig] / SPI 自动装配
- * @param onError 相机初始化失败回调
- * @param overlay 扫描框覆盖层，默认渲染 [ScanOverlay]，可传入自定义 Composable 完全替换
+ * 内置：
+ * - 点击对焦（带波纹指示）、双指缩放、双击 1x/2x 快速变焦；
+ * - 远距离小码自动变焦、连续扫码多策略去重、iOS 风格贴附追踪与多码同屏标点选择；
+ * - 全开放 [ScannerOverlayScope] `overlay` 插槽，支持局部组合或 100% 重写自定义扫码界面。
  */
 @Composable
 fun BarcodeScanner(
@@ -45,11 +41,8 @@ fun BarcodeScanner(
     config: ScanConfig = ScanConfig(),
     decoder: BarcodeDecoder? = null,
     onError: (ScanError) -> Unit = {},
-    overlay: @Composable BoxScope.() -> Unit = {
-        ScanOverlay(
-            style = config.overlayStyle,
-            onFramingRectChanged = { roi -> state.updateRoi(roi) },
-        )
+    overlay: @Composable ScannerOverlayScope.() -> Unit = {
+        DefaultScannerOverlay()
     },
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -57,7 +50,12 @@ fun BarcodeScanner(
     val coroutineScope = rememberCoroutineScope()
     val latestOnDetected by rememberUpdatedState(onBarcodeDetected)
     val latestOnError by rememberUpdatedState(onError)
+
     val surfaceRequest by state.surfaceRequest.collectAsState()
+    val cameraState by state.cameraState.collectAsState()
+    val trackedBarcodes by state.trackedBarcodes.collectAsState()
+    val frozenBarcodes by state.frozenBarcodes.collectAsState()
+    val focusIndicator by state.focusIndicator.collectAsState()
     val coordinateTransformer = remember { MutableCoordinateTransformer() }
 
     LaunchedEffect(lifecycleOwner, config, decoder) {
@@ -81,36 +79,100 @@ fun BarcodeScanner(
         }
     }
 
-    Box(modifier = modifier) {
+    Box(
+        modifier = modifier.onSizeChanged { intSize ->
+            state.updateViewportSize(intSize.width.toFloat(), intSize.height.toFloat())
+        },
+    ) {
         val activeRequest = surfaceRequest
+        val isFrozen = frozenBarcodes.isNotEmpty()
         if (activeRequest != null) {
             CameraXViewfinder(
                 surfaceRequest = activeRequest,
                 coordinateTransformer = coordinateTransformer,
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(state, activeRequest) {
+                    .pointerInput(state, activeRequest, isFrozen) {
+                        if (isFrozen) {
+                            return@pointerInput
+                        }
                         detectTransformGestures { centroid, pan, zoom, rotation ->
                             if (zoom != 1f) {
                                 state.scaleZoomBy(zoom)
                             }
                         }
                     }
-                    .pointerInput(state, activeRequest) {
-                        detectTapGestures { tapOffset ->
-                            val surfacePoint = with(coordinateTransformer) {
-                                tapOffset.transform()
-                            }
-                            val resolution = activeRequest.resolution
-                            state.focusAtSurfacePoint(
-                                surfaceOffset = surfacePoint,
-                                surfaceWidth = resolution.width.toFloat(),
-                                surfaceHeight = resolution.height.toFloat(),
-                            )
+                    .pointerInput(state, activeRequest, config.doubleTapZoomEnabled, isFrozen) {
+                        if (isFrozen) {
+                            return@pointerInput
                         }
+                        detectTapGestures(
+                            onDoubleTap = { tapOffset ->
+                                if (config.doubleTapZoomEnabled) {
+                                    state.toggleDoubleTapZoom()
+                                }
+                            },
+                            onTap = { tapOffset ->
+                                val surfacePoint = with(coordinateTransformer) {
+                                    tapOffset.transform()
+                                }
+                                val resolution = activeRequest.resolution
+                                state.focusAtSurfacePoint(
+                                    tapOffsetInView = tapOffset,
+                                    surfaceOffset = surfacePoint,
+                                    surfaceWidth = resolution.width.toFloat(),
+                                    surfaceHeight = resolution.height.toFloat(),
+                                )
+                            },
+                        )
                     },
             )
         }
-        overlay()
+
+        val overlayScope = ScannerOverlayScope(
+            boxScope = this,
+            scannerState = state,
+            cameraState = cameraState,
+            config = config,
+            trackedBarcodes = trackedBarcodes,
+            frozenBarcodes = frozenBarcodes,
+            focusIndicator = focusIndicator,
+            onSelectBarcode = { selected -> state.confirmBarcodeSelection(selected) },
+            onRescan = { state.resumeScanning() },
+            onFramingRectChanged = { roi -> state.updateRoi(roi) },
+        )
+        overlayScope.overlay()
+    }
+}
+
+/**
+ * 默认组合覆盖层：按当前状态自动编排取景框、实时贴附框、多码标点与点击对焦指示圈
+ */
+@Composable
+fun ScannerOverlayScope.DefaultScannerOverlay() {
+    if (frozenBarcodes.isNotEmpty()) {
+        MultiBarcodeMarkerOverlay(
+            barcodes = frozenBarcodes,
+            onSelect = onSelectBarcode,
+            onRescan = onRescan,
+            style = config.overlayStyle,
+        )
+    } else {
+        ScanOverlay(
+            style = config.overlayStyle,
+            onFramingRectChanged = onFramingRectChanged,
+        )
+        BarcodeTrackingOverlay(
+            barcodes = trackedBarcodes,
+            style = config.overlayStyle,
+            interactionMode = config.interactionMode,
+            onBarcodeClick = onSelectBarcode,
+        )
+        if (config.overlayStyle.showFocusIndicator) {
+            FocusIndicatorOverlay(
+                indicator = focusIndicator,
+                color = Color(config.overlayStyle.cornerColor),
+            )
+        }
     }
 }

@@ -10,36 +10,46 @@ import androidx.camera.core.SurfaceRequest
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.LifecycleOwner
+import com.yzq.zxing.core.camera.AutoZoomController
+import com.yzq.zxing.core.camera.BarcodeAnalyzerCallbacks
 import com.yzq.zxing.core.camera.BarcodeFrameAnalyzer
 import com.yzq.zxing.core.camera.CameraSessionController
 import com.yzq.zxing.core.camera.CameraSessionState
 import com.yzq.zxing.core.decoder.BarcodeDecoder
 import com.yzq.zxing.core.decoder.BarcodeDecoderRegistry
+import com.yzq.zxing.core.decoder.PreviewCoordinateMapper
 import com.yzq.zxing.core.feedback.ScanFeedbackManager
 import com.yzq.zxing.core.model.BarcodeData
+import com.yzq.zxing.core.model.BarcodeFrameResult
 import com.yzq.zxing.core.model.NormalizedRect
 import com.yzq.zxing.core.model.ScanConfig
 import com.yzq.zxing.core.model.ScanError
+import com.yzq.zxing.core.model.TrackedBarcode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Jetpack Compose 原生扫码组件的状态持有者与控制器
  *
- * 复用 `zxing-core` 的 [CameraSessionController]，向上以响应式 [StateFlow] 输出
- * [SurfaceRequest] 与 [CameraSessionState]，供 `CameraXViewfinder` 零 `AndroidView` 套壳渲染。
+ * 整合相机流、可插拔解码器、自动变焦、连续扫码多策略去重、iOS 贴附实时追踪与多码同屏选择状态，
+ * 全部通过响应式 [StateFlow] 暴露给 UI 层与自定义 Slot。
  */
 @Stable
 class BarcodeScannerState internal constructor(
     context: Context,
 ) {
 
+    private val density: Float = context.resources.displayMetrics.density
     private val cameraController = CameraSessionController(context)
     private val feedbackManager = ScanFeedbackManager(context)
+    private val focusCounter = AtomicLong(0L)
 
     private val _surfaceRequest = MutableStateFlow<SurfaceRequest?>(null)
 
@@ -49,11 +59,36 @@ class BarcodeScannerState internal constructor(
     /** 相机与扫描实时状态（闪光灯、暗光、变焦倍率、生效引擎） */
     val cameraState: StateFlow<CameraSessionState> = cameraController.state
 
+    private val _trackedBarcodes = MutableStateFlow<List<TrackedBarcode>>(emptyList())
+
+    /** 当前帧映射到预览屏幕像素坐标系的实时追踪条码列表 */
+    val trackedBarcodes: StateFlow<List<TrackedBarcode>> = _trackedBarcodes.asStateFlow()
+
+    private val _frozenBarcodes = MutableStateFlow<List<TrackedBarcode>>(emptyList())
+
+    /** 多码同屏选择模式下被定格的候选条码列表（非空即处于多码选择态） */
+    val frozenBarcodes: StateFlow<List<TrackedBarcode>> = _frozenBarcodes.asStateFlow()
+
+    private val _focusIndicator = MutableStateFlow<FocusIndicatorState?>(null)
+
+    /** 最近一次点击对焦的屏幕坐标点 */
+    val focusIndicator: StateFlow<FocusIndicatorState?> = _focusIndicator.asStateFlow()
+
     @Volatile
     private var currentRoi: NormalizedRect = NormalizedRect.FULL
+
+    @Volatile
+    private var viewportWidthPx: Float = 0f
+
+    @Volatile
+    private var viewportHeightPx: Float = 0f
+
+    private var activeConfig: ScanConfig = ScanConfig()
+    private var activeCallbacks: SessionCallbacks? = null
     private var activeAnalyzer: BarcodeFrameAnalyzer? = null
     private var activeDecoder: BarcodeDecoder? = null
     private var ownsDecoder: Boolean = false
+    private var confirmJob: Job? = null
 
     /** 切换手电筒状态 */
     fun toggleTorch(): Boolean = cameraController.toggleTorch()
@@ -64,11 +99,20 @@ class BarcodeScannerState internal constructor(
     /** 缩放变焦（通常由双指缩放手势驱动） */
     fun scaleZoomBy(scaleFactor: Float) {
         cameraController.scaleZoomBy(scaleFactor)
+        activeAnalyzer?.notifyManualZoom()
+    }
+
+    /** 双击预览画面在 1x / 2x 间快速切换 */
+    fun toggleDoubleTapZoom(): Float {
+        val ratio = cameraController.toggleDoubleTapZoom()
+        activeAnalyzer?.notifyManualZoom()
+        return ratio
     }
 
     /** 设置绝对变焦倍率 */
     fun setZoomRatio(zoomRatio: Float) {
         cameraController.setZoomRatio(zoomRatio)
+        activeAnalyzer?.notifyManualZoom()
     }
 
     /** 暂停条码帧解析 */
@@ -76,19 +120,51 @@ class BarcodeScannerState internal constructor(
         activeAnalyzer?.pause()
     }
 
-    /** 恢复条码帧解析 */
+    /** 恢复条码帧解析并退出多码选择冻结态 */
     fun resumeScanning() {
+        _frozenBarcodes.value = emptyList()
         activeAnalyzer?.resume()
     }
 
-    /** 触发指定归一化表面坐标的单点对焦与测光 */
-    fun focusAtSurfacePoint(surfaceOffset: Offset, surfaceWidth: Float, surfaceHeight: Float) {
+    /** 清空连续扫码去重历史（适合盘点重来） */
+    fun resetDeduplication() {
+        activeAnalyzer?.resetDeduplication()
+    }
+
+    /** 确认选中指定条码（用于 iOS 贴附点击确认或多码标点点击） */
+    fun confirmBarcodeSelection(data: BarcodeData) {
+        val callbacks = activeCallbacks ?: return
+        feedbackManager.notifySuccess(activeConfig.playBeep, activeConfig.vibrate, callbacks.hapticViewProvider())
+        _frozenBarcodes.value = emptyList()
+        if (!activeConfig.continuousScan) {
+            activeAnalyzer?.pause()
+        }
+        callbacks.onBarcodeDetected(data)
+    }
+
+    /** 触发指定表面坐标的单点对焦与测光，并同步驱动 UI 对焦波纹点 */
+    fun focusAtSurfacePoint(
+        tapOffsetInView: Offset,
+        surfaceOffset: Offset,
+        surfaceWidth: Float,
+        surfaceHeight: Float,
+    ) {
         if (surfaceWidth <= 0f || surfaceHeight <= 0f) {
             return
         }
         val factory = SurfaceOrientedMeteringPointFactory(surfaceWidth, surfaceHeight)
         val point = factory.createPoint(surfaceOffset.x, surfaceOffset.y)
         cameraController.focusAt(point)
+        _focusIndicator.value = FocusIndicatorState(
+            x = tapOffsetInView.x,
+            y = tapOffsetInView.y,
+            triggerId = focusCounter.incrementAndGet(),
+        )
+    }
+
+    internal fun updateViewportSize(widthPx: Float, heightPx: Float) {
+        viewportWidthPx = widthPx
+        viewportHeightPx = heightPx
     }
 
     internal fun updateRoi(roi: NormalizedRect) {
@@ -103,24 +179,68 @@ class BarcodeScannerState internal constructor(
         callbacks: SessionCallbacks,
     ) {
         unbindSession()
+        activeConfig = config
+        activeCallbacks = callbacks
 
         val resolvedDecoder = decoder ?: BarcodeDecoderRegistry.createByClassName(config.decoderFactoryClassName)
         activeDecoder = resolvedDecoder
         ownsDecoder = decoder == null
 
-        val analyzer = BarcodeFrameAnalyzer(
-            config = config,
-            decoder = resolvedDecoder,
+        val autoZoomController = AutoZoomController(
+            enabled = config.autoZoomEnabled,
+            maxAutoZoomRatio = config.maxAutoZoomRatio,
+        )
+        cameraController.attachAutoZoomController(autoZoomController)
+
+        if (config.autoZoomEnabled) {
+            resolvedDecoder.setZoomSuggestionListener(config.maxAutoZoomRatio) { suggestedRatio ->
+                scope.launch(Dispatchers.Main) {
+                    cameraController.applyEngineZoomSuggestion(suggestedRatio)
+                }
+            }
+        } else {
+            resolvedDecoder.setZoomSuggestionListener(listener = null)
+        }
+
+        val analyzerCallbacks = BarcodeAnalyzerCallbacks(
             roiProvider = { currentRoi },
             onBarcodeDetected = { barcodeData ->
                 scope.launch(Dispatchers.Main) {
-                    feedbackManager.notifySuccess(config.playBeep, config.vibrate, callbacks.hapticViewProvider())
-                    callbacks.onBarcodeDetected(barcodeData)
+                    deliverDetectedBarcode(scope, config, callbacks, barcodeData)
+                }
+            },
+            onFrameTracked = { frameResult, isScannedCheck ->
+                val mapped = mapFrameToViewport(frameResult, isScannedCheck)
+                _trackedBarcodes.value = mapped
+            },
+            onMultiBarcodesDetected = { frameResult ->
+                val mapped = mapFrameToViewport(frameResult) { item -> false }
+                if (mapped.size >= 2) {
+                    _frozenBarcodes.value = mapped
+                } else {
+                    mapped.firstOrNull()?.data?.let { single ->
+                        scope.launch(Dispatchers.Main) {
+                            deliverDetectedBarcode(scope, config, callbacks, single)
+                        }
+                    }
                 }
             },
             onLowLightChanged = { isLowLight ->
                 cameraController.updateLowLight(isLowLight)
             },
+            onAutoZoomRequested = { targetRatio ->
+                scope.launch(Dispatchers.Main) {
+                    cameraController.applyAutoZoomRatio(targetRatio)
+                }
+            },
+            currentZoomProvider = { cameraController.getZoomSnapshot() },
+        )
+
+        val analyzer = BarcodeFrameAnalyzer(
+            config = config,
+            decoder = resolvedDecoder,
+            callbacks = analyzerCallbacks,
+            autoZoomController = autoZoomController,
         )
         activeAnalyzer = analyzer
 
@@ -132,6 +252,7 @@ class BarcodeScannerState internal constructor(
             surfaceProvider = surfaceProvider,
             analyzer = analyzer,
             engineName = resolvedDecoder.name,
+            resolutionMode = config.resolutionMode,
             cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA,
         )
         if (result.isFailure) {
@@ -142,7 +263,13 @@ class BarcodeScannerState internal constructor(
     }
 
     internal fun unbindSession() {
+        confirmJob?.cancel()
+        confirmJob = null
         _surfaceRequest.value = null
+        _trackedBarcodes.value = emptyList()
+        _frozenBarcodes.value = emptyList()
+        activeCallbacks = null
+
         cameraController.unbind()
         activeAnalyzer?.pause()
         activeAnalyzer = null
@@ -164,6 +291,43 @@ class BarcodeScannerState internal constructor(
         feedbackManager.close()
     }
 
+    private fun deliverDetectedBarcode(
+        scope: CoroutineScope,
+        config: ScanConfig,
+        callbacks: SessionCallbacks,
+        barcodeData: BarcodeData,
+    ) {
+        feedbackManager.notifySuccess(config.playBeep, config.vibrate, callbacks.hapticViewProvider())
+        if (!config.continuousScan && config.singleCodeConfirmDelayMs > 0L) {
+            confirmJob?.cancel()
+            confirmJob = scope.launch(Dispatchers.Main) {
+                delay(config.singleCodeConfirmDelayMs)
+                callbacks.onBarcodeDetected(barcodeData)
+            }
+        } else {
+            callbacks.onBarcodeDetected(barcodeData)
+        }
+    }
+
+    private fun mapFrameToViewport(
+        frameResult: BarcodeFrameResult,
+        isAlreadyScanned: (BarcodeData) -> Boolean,
+    ): List<TrackedBarcode> {
+        val width = viewportWidthPx
+        val height = viewportHeightPx
+        if (width <= 0f || height <= 0f) {
+            return emptyList()
+        }
+        return PreviewCoordinateMapper.mapFrameToTracked(
+            frameResult = frameResult,
+            viewWidth = width,
+            viewHeight = height,
+            scaleMode = PreviewCoordinateMapper.ScaleMode.FILL_CENTER,
+            minMarkerDistancePx = density * MIN_MARKER_GAP_DP,
+            isAlreadyScannedProvider = isAlreadyScanned,
+        )
+    }
+
     internal class SessionCallbacks(
         val hapticViewProvider: () -> View?,
         val onBarcodeDetected: (BarcodeData) -> Unit,
@@ -172,5 +336,6 @@ class BarcodeScannerState internal constructor(
 
     companion object {
         private const val TAG = "BarcodeScannerState"
+        private const val MIN_MARKER_GAP_DP = 54f
     }
 }
