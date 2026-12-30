@@ -1,0 +1,1 @@
+-keep class com.yzq.zxing.view.CaptureActivity { *; }
