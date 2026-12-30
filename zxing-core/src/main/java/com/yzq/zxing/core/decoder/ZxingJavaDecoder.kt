@@ -12,9 +12,11 @@ import com.google.zxing.ReaderException
 import com.google.zxing.Result as ZxingRawResult
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.multi.GenericMultipleBarcodeReader
 import com.yzq.zxing.core.model.BarcodeData
 import com.yzq.zxing.core.model.BarcodeDecodeRequest
 import com.yzq.zxing.core.model.BarcodeFormat
+import com.yzq.zxing.core.model.BarcodeFrameResult
 import com.yzq.zxing.core.model.BarcodePoint
 import com.yzq.zxing.core.model.LuminanceFrame
 import com.yzq.zxing.core.model.ScanSource
@@ -24,7 +26,10 @@ import java.util.EnumMap
 /**
  * 基于 `com.google.zxing:core` 的默认纯 Java 解码引擎
  *
- * 特点：零 native 体积、全平台兼容；内置 ROI 防越界钳位、缓冲区复用与反色码兜底识别。
+ * 特点：
+ * - 零 native 体积、全平台兼容；
+ * - 内置 ROI 防越界钳位、缓冲区复用与反色码兜底识别；
+ * - 支持单帧多码识别（`GenericMultipleBarcodeReader`）与一维码 0° / 90° 双方向快速尝试。
  */
 class ZxingJavaDecoder : BarcodeDecoder {
 
@@ -32,99 +37,221 @@ class ZxingJavaDecoder : BarcodeDecoder {
 
     private val decodeLock = Any()
     private val reader = MultiFormatReader()
+    private val multiReader = GenericMultipleBarcodeReader(reader)
     private var cachedFormats: Set<BarcodeFormat>? = null
+    private var cachedHints: Map<DecodeHintType, Any> = emptyMap()
     private var yBuffer: ByteArray? = null
     private var rotatedBuffer: ByteArray? = null
+    private var secondaryRotatedBuffer: ByteArray? = null
 
     override suspend fun decode(
         imageProxy: ImageProxy,
         request: BarcodeDecodeRequest,
-    ): Result<BarcodeData> = synchronized(decodeLock) {
+    ): Result<BarcodeData> = decodeAll(imageProxy, request).map { frameResult ->
+        frameResult.barcodes.first()
+    }
+
+    override suspend fun decodeAll(
+        imageProxy: ImageProxy,
+        request: BarcodeDecodeRequest,
+    ): Result<BarcodeFrameResult> = synchronized(decodeLock) {
         val rawFrame = FrameGeometry.extractLuminancePlane(imageProxy, yBuffer)
         yBuffer = rawFrame.data
-        decodeLuminance(rawFrame, request, ScanSource.CAMERA)
+        decodeLuminanceAll(rawFrame, request, ScanSource.CAMERA)
     }
 
     /**
-     * 解码单帧灰度亮度数据（供单测或无 CameraX 场景直接调用）
+     * 解码单帧灰度亮度数据并返回首个条码（供单测或无 CameraX 场景直接调用）
      */
     fun decodeLuminance(
         frame: LuminanceFrame,
         request: BarcodeDecodeRequest,
         source: ScanSource = ScanSource.CAMERA,
-    ): Result<BarcodeData> = synchronized(decodeLock) {
-        val rotated = FrameGeometry.rotateLuminance(frame, frame.rotationDegrees, rotatedBuffer)
-        if (rotated.data !== frame.data) {
-            rotatedBuffer = rotated.data
+    ): Result<BarcodeData> = decodeLuminanceAll(frame, request, source).map { frameResult ->
+        frameResult.barcodes.first()
+    }
+
+    /**
+     * 解码单帧灰度亮度数据中的全部条码（带 upright 归一化坐标与一维码双方向支持）
+     */
+    fun decodeLuminanceAll(
+        frame: LuminanceFrame,
+        request: BarcodeDecodeRequest,
+        source: ScanSource = ScanSource.CAMERA,
+    ): Result<BarcodeFrameResult> = synchronized(decodeLock) {
+        val upright = FrameGeometry.rotateLuminance(frame, frame.rotationDegrees, rotatedBuffer)
+        if (upright.data !== frame.data) {
+            rotatedBuffer = upright.data
         }
-        val crop = FrameGeometry.computeClampedCropRect(rotated.width, rotated.height, request.roi)
+        val crop = FrameGeometry.computeClampedCropRect(upright.width, upright.height, request.roi)
         if (crop.width() <= 0 || crop.height() <= 0) {
             return Result.failure(ZxingException.NotFound())
         }
-        val luminanceSource = PlanarYUVLuminanceSource(
-            rotated.data,
-            rotated.width,
-            rotated.height,
+
+        applyHintsIfNeeded(request.formats)
+        val primarySource = PlanarYUVLuminanceSource(
+            upright.data,
+            upright.width,
+            upright.height,
             crop.left,
             crop.top,
             crop.width(),
             crop.height(),
             false,
         )
-        decodeLuminanceSource(luminanceSource, request, source)
+        val primaryRaw = decodeRawList(primarySource, request)
+        if (primaryRaw.isNotEmpty()) {
+            val mapped = primaryRaw.map { raw ->
+                raw.toBarcodeData(
+                    source = source,
+                    offsetX = crop.left.toFloat(),
+                    offsetY = crop.top.toFloat(),
+                    uprightWidth = upright.width,
+                    uprightHeight = upright.height,
+                )
+            }
+            return Result.success(BarcodeFrameResult(mapped, upright.width, upright.height))
+        }
+
+        if (shouldTryOrthogonalOneD(request)) {
+            val rotated90 = FrameGeometry.rotateLuminance(upright, 90, secondaryRotatedBuffer)
+            secondaryRotatedBuffer = rotated90.data
+            val orthoSource = PlanarYUVLuminanceSource(
+                rotated90.data,
+                rotated90.width,
+                rotated90.height,
+                0,
+                0,
+                rotated90.width,
+                rotated90.height,
+                false,
+            )
+            val orthoRaw = decodeRawList(orthoSource, request)
+            if (orthoRaw.isNotEmpty()) {
+                val mapped = orthoRaw.map { raw ->
+                    raw.toBarcodeDataFromRotated90(
+                        source = source,
+                        uprightWidth = upright.width,
+                        uprightHeight = upright.height,
+                    )
+                }
+                return Result.success(BarcodeFrameResult(mapped, upright.width, upright.height))
+            }
+        }
+
+        return Result.failure(ZxingException.NotFound())
     }
 
     override suspend fun decodeBitmap(
         bitmap: Bitmap,
         request: BarcodeDecodeRequest,
-    ): Result<BarcodeData> = synchronized(decodeLock) {
+    ): Result<BarcodeData> = decodeBitmapAll(bitmap, request).map { frameResult ->
+        frameResult.barcodes.first()
+    }
+
+    override suspend fun decodeBitmapAll(
+        bitmap: Bitmap,
+        request: BarcodeDecodeRequest,
+    ): Result<BarcodeFrameResult> = synchronized(decodeLock) {
         val width = bitmap.width
         val height = bitmap.height
         if (width <= 0 || height <= 0) {
             return Result.failure(ZxingException.InvalidArgument("位图尺寸无效: ${width}x${height}"))
         }
+        applyHintsIfNeeded(request.formats)
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
         val luminanceSource = RGBLuminanceSource(width, height, pixels)
-        decodeLuminanceSource(luminanceSource, request, ScanSource.GALLERY)
+        val rawList = decodeRawList(luminanceSource, request)
+        if (rawList.isEmpty()) {
+            return Result.failure(ZxingException.NotFound())
+        }
+        val mapped = rawList.map { raw ->
+            raw.toBarcodeData(
+                source = ScanSource.GALLERY,
+                offsetX = 0f,
+                offsetY = 0f,
+                uprightWidth = width,
+                uprightHeight = height,
+            )
+        }
+        Result.success(BarcodeFrameResult(mapped, width, height))
     }
 
-    private fun decodeLuminanceSource(
+    private fun decodeRawList(
         luminanceSource: LuminanceSource,
         request: BarcodeDecodeRequest,
-        source: ScanSource,
-    ): Result<BarcodeData> {
-        applyHintsIfNeeded(request.formats)
-        val primary = decodeSingleSource(luminanceSource)
-        if (primary != null) {
-            return Result.success(primary.toBarcodeData(source))
+    ): List<ZxingRawResult> {
+        val primary = decodeSingleOrMultiple(luminanceSource, request.maxBarcodes)
+        if (primary.isNotEmpty()) {
+            return primary
         }
         if (request.tryInverted) {
-            val inverted = decodeSingleSource(luminanceSource.invert())
-            if (inverted != null) {
-                return Result.success(inverted.toBarcodeData(source))
+            val inverted = decodeSingleOrMultiple(luminanceSource.invert(), request.maxBarcodes)
+            if (inverted.isNotEmpty()) {
+                return inverted
             }
         }
-        return Result.failure(ZxingException.NotFound())
+        return emptyList()
     }
 
-    private fun decodeSingleSource(luminanceSource: LuminanceSource): ZxingRawResult? {
-        val hybridResult = decodeWithBinarizer(BinaryBitmap(HybridBinarizer(luminanceSource)))
-        if (hybridResult != null) {
-            return hybridResult
+    private fun decodeSingleOrMultiple(
+        luminanceSource: LuminanceSource,
+        maxBarcodes: Int,
+    ): List<ZxingRawResult> {
+        val hybridBitmap = BinaryBitmap(HybridBinarizer(luminanceSource))
+        if (maxBarcodes > 1) {
+            val multiHybrid = decodeMultipleSafe(hybridBitmap, maxBarcodes)
+            if (multiHybrid.isNotEmpty()) {
+                return multiHybrid
+            }
+        } else {
+            val singleHybrid = decodeSingleSafe(hybridBitmap)
+            if (singleHybrid != null) {
+                return listOf(singleHybrid)
+            }
         }
-        return decodeWithBinarizer(BinaryBitmap(GlobalHistogramBinarizer(luminanceSource)))
+
+        val globalBitmap = BinaryBitmap(GlobalHistogramBinarizer(luminanceSource))
+        val fallbackSingle = decodeSingleSafe(globalBitmap)
+        return if (fallbackSingle != null) {
+            listOf(fallbackSingle)
+        } else {
+            emptyList()
+        }
     }
 
-    private fun decodeWithBinarizer(binaryBitmap: BinaryBitmap): ZxingRawResult? {
+    private fun decodeMultipleSafe(
+        binaryBitmap: BinaryBitmap,
+        maxBarcodes: Int,
+    ): List<ZxingRawResult> {
+        return try {
+            multiReader.decodeMultiple(binaryBitmap, cachedHints)
+                .filterNotNull()
+                .distinctBy { item -> "${item.barcodeFormat}:${item.text}" }
+                .take(maxBarcodes)
+        } catch (ignored: ReaderException) {
+            emptyList()
+        } finally {
+            reader.reset()
+        }
+    }
+
+    private fun decodeSingleSafe(binaryBitmap: BinaryBitmap): ZxingRawResult? {
         return try {
             reader.decodeWithState(binaryBitmap)
         } catch (ignored: ReaderException) {
-            // 未命中属于高频正常分支，不打印噪音日志
             null
         } finally {
             reader.reset()
         }
+    }
+
+    private fun shouldTryOrthogonalOneD(request: BarcodeDecodeRequest): Boolean {
+        if (!request.enableOneDMultiOrientation) {
+            return false
+        }
+        return request.formats.any { format -> format in BarcodeFormat.ONE_D }
     }
 
     private fun applyHintsIfNeeded(formats: Set<BarcodeFormat>) {
@@ -139,20 +266,65 @@ class ZxingJavaDecoder : BarcodeDecoder {
         hints[DecodeHintType.CHARACTER_SET] = CHARSET_UTF8
         hints[DecodeHintType.TRY_HARDER] = true
         reader.setHints(hints)
+        cachedHints = hints
         cachedFormats = formats
     }
 
-    private fun ZxingRawResult.toBarcodeData(source: ScanSource): BarcodeData {
+    private fun ZxingRawResult.toBarcodeData(
+        source: ScanSource,
+        offsetX: Float,
+        offsetY: Float,
+        uprightWidth: Int,
+        uprightHeight: Int,
+    ): BarcodeData {
         val points = resultPoints
             ?.filterNotNull()
-            ?.map { point -> BarcodePoint(point.x, point.y) }
+            ?.map { point -> BarcodePoint(point.x + offsetX, point.y + offsetY) }
             .orEmpty()
+        val geometry = PreviewCoordinateMapper.buildNormalizedGeometry(
+            pixelPoints = points,
+            uprightWidth = uprightWidth,
+            uprightHeight = uprightHeight,
+        )
         return BarcodeData(
             content = text,
             format = barcodeFormat.toUnifiedFormat(),
             rawBytes = rawBytes,
             source = source,
             cornerPoints = points,
+            boundingBox = geometry.first,
+            normalizedCornerPoints = geometry.second,
+        )
+    }
+
+    private fun ZxingRawResult.toBarcodeDataFromRotated90(
+        source: ScanSource,
+        uprightWidth: Int,
+        uprightHeight: Int,
+    ): BarcodeData {
+        // 顺时针 90° 映射为 (x', y') = (uprightH - 1 - y, x)，逆变换回 upright 为 (x, y) = (y', uprightH - 1 - x')
+        val points = resultPoints
+            ?.filterNotNull()
+            ?.map { point ->
+                BarcodePoint(
+                    x = point.y.coerceIn(0f, uprightWidth.toFloat()),
+                    y = (uprightHeight - 1f - point.x).coerceIn(0f, uprightHeight.toFloat()),
+                )
+            }
+            .orEmpty()
+        val geometry = PreviewCoordinateMapper.buildNormalizedGeometry(
+            pixelPoints = points,
+            uprightWidth = uprightWidth,
+            uprightHeight = uprightHeight,
+        )
+        return BarcodeData(
+            content = text,
+            format = barcodeFormat.toUnifiedFormat(),
+            rawBytes = rawBytes,
+            source = source,
+            cornerPoints = points,
+            boundingBox = geometry.first,
+            normalizedCornerPoints = geometry.second,
         )
     }
 

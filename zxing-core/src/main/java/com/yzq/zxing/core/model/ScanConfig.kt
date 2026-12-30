@@ -4,12 +4,23 @@ import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
 /**
- * 扫码功能核心配置项，支持 Parcelable 跨页面传递及 Java Builder 构建
+ * 扫码功能核心配置项，支持 Parcelable 跨页面传递及 Java/Kotlin Builder 构建
  *
  * @property formats 允许识别的码制集合，默认支持全部常见一维码和二维码
  * @property fullScreenScan 是否全屏识别；设为 false 时仅识别取景框内部区域
- * @property continuousScan 是否连续扫码；为 false 时识别到首个结果即停止
- * @property continuousScanCooldownMs 连续扫码模式下同一结果的防抖冷却时长（毫秒）
+ * @property continuousScan 是否连续扫码；为 false 时识别到首个确认结果即停止
+ * @property continuousScanCooldownMs 连续扫码冷却时长（保留向后兼容，优先使用 [deduplicationStrategy]）
+ * @property deduplicationStrategy 连续扫码去重策略（冷却 / 会话唯一 / 移出重置 / 不去重）
+ * @property interactionMode 单码命中交互模式（自动落点返回 / iOS 贴附点击确认）
+ * @property singleCodeConfirmDelayMs 自动返回模式下命中落点定格微动效时长（毫秒），设为 0 即刻返回
+ * @property multiCodeSelectionEnabled 同帧识别到多个不同条码时是否冻结画面并展示标点供用户选择
+ * @property maxBarcodesPerFrame 单帧最多识别的条码数量
+ * @property autoZoomEnabled 是否启用远距离小码自动变焦放大
+ * @property maxAutoZoomRatio 自动变焦允许达到的最大倍率上限
+ * @property doubleTapZoomEnabled 是否支持双击预览在 1x / 2x 之间快速切换
+ * @property stableFrameCount 二维码连续一致确认帧数（默认 1 帧即确认）
+ * @property oneDStableFrameCount 一维码连续一致确认帧数（默认 2 帧防抖误读）
+ * @property resolutionMode 相机分析帧分辨率档位（均衡 720p / 高清 1080p）
  * @property showAlbum 是否在默认扫码页展示相册识图按钮
  * @property showFlashlight 是否展示手电筒按钮（仍以设备具备闪光灯硬件为前提）
  * @property autoPromptFlashlightInLowLight 暗光环境下是否主动提示开启手电筒
@@ -18,7 +29,7 @@ import kotlinx.parcelize.Parcelize
  * @property vibrate 识别成功后是否触发触觉反馈
  * @property tryInverted 是否尝试识别暗底白码等反色条码
  * @property inactivityTimeoutMs 无操作自动关闭超时（毫秒），设为 <= 0 表示关闭
- * @property overlayStyle 扫描框样式配置
+ * @property overlayStyle 扫描框与贴附追踪样式配置
  * @property decoderFactoryClassName 指定解码器工厂类全限定名，为 null 时按优先级自动选择已接入引擎
  */
 @Parcelize
@@ -27,6 +38,18 @@ data class ScanConfig(
     val fullScreenScan: Boolean = true,
     val continuousScan: Boolean = false,
     val continuousScanCooldownMs: Long = DEFAULT_COOLDOWN_MS,
+    val deduplicationStrategy: ScanDeduplicationStrategy =
+        ScanDeduplicationStrategy.Cooldown(continuousScanCooldownMs),
+    val interactionMode: ScanInteractionMode = ScanInteractionMode.AUTO_RETURN,
+    val singleCodeConfirmDelayMs: Long = DEFAULT_CONFIRM_DELAY_MS,
+    val multiCodeSelectionEnabled: Boolean = true,
+    val maxBarcodesPerFrame: Int = BarcodeDecodeRequest.DEFAULT_MAX_BARCODES,
+    val autoZoomEnabled: Boolean = true,
+    val maxAutoZoomRatio: Float = DEFAULT_MAX_AUTO_ZOOM_RATIO,
+    val doubleTapZoomEnabled: Boolean = true,
+    val stableFrameCount: Int = 1,
+    val oneDStableFrameCount: Int = DEFAULT_ONE_D_STABLE_FRAMES,
+    val resolutionMode: AnalysisResolutionMode = AnalysisResolutionMode.BALANCED,
     val showAlbum: Boolean = true,
     val showFlashlight: Boolean = true,
     val autoPromptFlashlightInLowLight: Boolean = true,
@@ -47,6 +70,18 @@ data class ScanConfig(
         private var fullScreenScan: Boolean = true
         private var continuousScan: Boolean = false
         private var continuousScanCooldownMs: Long = DEFAULT_COOLDOWN_MS
+        private var deduplicationStrategy: ScanDeduplicationStrategy =
+            ScanDeduplicationStrategy.Cooldown(DEFAULT_COOLDOWN_MS)
+        private var interactionMode: ScanInteractionMode = ScanInteractionMode.AUTO_RETURN
+        private var singleCodeConfirmDelayMs: Long = DEFAULT_CONFIRM_DELAY_MS
+        private var multiCodeSelectionEnabled: Boolean = true
+        private var maxBarcodesPerFrame: Int = BarcodeDecodeRequest.DEFAULT_MAX_BARCODES
+        private var autoZoomEnabled: Boolean = true
+        private var maxAutoZoomRatio: Float = DEFAULT_MAX_AUTO_ZOOM_RATIO
+        private var doubleTapZoomEnabled: Boolean = true
+        private var stableFrameCount: Int = 1
+        private var oneDStableFrameCount: Int = DEFAULT_ONE_D_STABLE_FRAMES
+        private var resolutionMode: AnalysisResolutionMode = AnalysisResolutionMode.BALANCED
         private var showAlbum: Boolean = true
         private var showFlashlight: Boolean = true
         private var autoPromptFlashlightInLowLight: Boolean = true
@@ -73,7 +108,56 @@ data class ScanConfig(
         }
 
         fun continuousScanCooldownMs(cooldownMs: Long): Builder = apply {
-            continuousScanCooldownMs = cooldownMs.coerceAtLeast(0L)
+            val sanitized = cooldownMs.coerceAtLeast(0L)
+            continuousScanCooldownMs = sanitized
+            deduplicationStrategy = ScanDeduplicationStrategy.Cooldown(sanitized)
+        }
+
+        fun deduplicationStrategy(strategy: ScanDeduplicationStrategy): Builder = apply {
+            deduplicationStrategy = strategy
+            if (strategy is ScanDeduplicationStrategy.Cooldown) {
+                continuousScanCooldownMs = strategy.durationMs.coerceAtLeast(0L)
+            }
+        }
+
+        fun interactionMode(mode: ScanInteractionMode): Builder = apply {
+            interactionMode = mode
+        }
+
+        fun singleCodeConfirmDelayMs(delayMs: Long): Builder = apply {
+            singleCodeConfirmDelayMs = delayMs.coerceIn(0L, MAX_CONFIRM_DELAY_MS)
+        }
+
+        fun multiCodeSelectionEnabled(enabled: Boolean): Builder = apply {
+            multiCodeSelectionEnabled = enabled
+        }
+
+        fun maxBarcodesPerFrame(maxCount: Int): Builder = apply {
+            maxBarcodesPerFrame = maxCount.coerceIn(1, MAX_BARCODES_LIMIT)
+        }
+
+        fun autoZoomEnabled(enabled: Boolean): Builder = apply {
+            autoZoomEnabled = enabled
+        }
+
+        fun maxAutoZoomRatio(maxRatio: Float): Builder = apply {
+            maxAutoZoomRatio = maxRatio.coerceIn(1.0f, MAX_ALLOWED_ZOOM_RATIO)
+        }
+
+        fun doubleTapZoomEnabled(enabled: Boolean): Builder = apply {
+            doubleTapZoomEnabled = enabled
+        }
+
+        fun stableFrameCount(count: Int): Builder = apply {
+            stableFrameCount = count.coerceIn(1, MAX_STABLE_FRAMES)
+        }
+
+        fun oneDStableFrameCount(count: Int): Builder = apply {
+            oneDStableFrameCount = count.coerceIn(1, MAX_STABLE_FRAMES)
+        }
+
+        fun resolutionMode(mode: AnalysisResolutionMode): Builder = apply {
+            resolutionMode = mode
         }
 
         fun showAlbum(show: Boolean): Builder = apply {
@@ -121,6 +205,17 @@ data class ScanConfig(
             fullScreenScan = fullScreenScan,
             continuousScan = continuousScan,
             continuousScanCooldownMs = continuousScanCooldownMs,
+            deduplicationStrategy = deduplicationStrategy,
+            interactionMode = interactionMode,
+            singleCodeConfirmDelayMs = singleCodeConfirmDelayMs,
+            multiCodeSelectionEnabled = multiCodeSelectionEnabled,
+            maxBarcodesPerFrame = maxBarcodesPerFrame,
+            autoZoomEnabled = autoZoomEnabled,
+            maxAutoZoomRatio = maxAutoZoomRatio,
+            doubleTapZoomEnabled = doubleTapZoomEnabled,
+            stableFrameCount = stableFrameCount,
+            oneDStableFrameCount = oneDStableFrameCount,
+            resolutionMode = resolutionMode,
             showAlbum = showAlbum,
             showFlashlight = showFlashlight,
             autoPromptFlashlightInLowLight = autoPromptFlashlightInLowLight,
@@ -136,8 +231,15 @@ data class ScanConfig(
 
     companion object {
         const val DEFAULT_COOLDOWN_MS: Long = 1500L
+        const val DEFAULT_CONFIRM_DELAY_MS: Long = 160L
+        const val DEFAULT_MAX_AUTO_ZOOM_RATIO: Float = 4.0f
+        const val DEFAULT_ONE_D_STABLE_FRAMES: Int = 2
         const val DEFAULT_LOW_LIGHT_THRESHOLD: Int = 55
         const val DEFAULT_INACTIVITY_TIMEOUT_MS: Long = 5 * 60 * 1000L
+        private const val MAX_CONFIRM_DELAY_MS: Long = 1500L
+        private const val MAX_BARCODES_LIMIT: Int = 10
+        private const val MAX_ALLOWED_ZOOM_RATIO: Float = 10.0f
+        private const val MAX_STABLE_FRAMES: Int = 5
         private const val MAX_LUMA: Int = 255
 
         /**

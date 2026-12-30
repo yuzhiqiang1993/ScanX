@@ -10,7 +10,9 @@ import kotlinx.parcelize.Parcelize
  * @property format 识别到的码制类型
  * @property rawBytes 原始字节数组，部分引擎或图片格式可能不可用
  * @property source 识别来源（相机实时流或相册图片）
- * @property cornerPoints 码在源图像中的特征角点列表
+ * @property cornerPoints 码在源图像中的原始特征角点像素坐标
+ * @property boundingBox 码在已旋转 upright 图像坐标系中的归一化边界盒 `[0f, 1f]`
+ * @property normalizedCornerPoints 码在已旋转 upright 图像坐标系中的归一化四角点（顺时针）
  */
 @Parcelize
 data class BarcodeData(
@@ -19,6 +21,8 @@ data class BarcodeData(
     val rawBytes: ByteArray? = null,
     val source: ScanSource = ScanSource.CAMERA,
     val cornerPoints: List<BarcodePoint> = emptyList(),
+    val boundingBox: NormalizedRect? = null,
+    val normalizedCornerPoints: List<BarcodePoint> = emptyList(),
 ) : Parcelable {
 
     override fun equals(other: Any?): Boolean {
@@ -40,7 +44,13 @@ data class BarcodeData(
         if (source != other.source) {
             return false
         }
-        return cornerPoints == other.cornerPoints
+        if (cornerPoints != other.cornerPoints) {
+            return false
+        }
+        if (boundingBox != other.boundingBox) {
+            return false
+        }
+        return normalizedCornerPoints == other.normalizedCornerPoints
     }
 
     override fun hashCode(): Int {
@@ -49,6 +59,8 @@ data class BarcodeData(
         result = 31 * result + (rawBytes?.contentHashCode() ?: 0)
         result = 31 * result + source.hashCode()
         result = 31 * result + cornerPoints.hashCode()
+        result = 31 * result + (boundingBox?.hashCode() ?: 0)
+        result = 31 * result + normalizedCornerPoints.hashCode()
         return result
     }
 }
