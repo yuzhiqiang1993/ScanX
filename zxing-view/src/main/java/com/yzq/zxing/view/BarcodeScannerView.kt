@@ -10,6 +10,8 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.camera.view.PreviewView
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -28,7 +30,6 @@ import com.yzq.zxing.core.model.ScanConfig
 import com.yzq.zxing.core.model.ScanError
 import com.yzq.zxing.core.model.ScanOverlayStyle
 import com.yzq.zxing.core.model.TrackedBarcode
-import com.yzq.zxing.view.databinding.ZxingViewScannerBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -53,12 +54,15 @@ class BarcodeScannerView @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
-    private val binding: ZxingViewScannerBinding =
-        ZxingViewScannerBinding.inflate(LayoutInflater.from(context), this)
+    private val previewView: PreviewView
+    private val frozenFrameView: ImageView
+    private val overlayContainer: FrameLayout
+    private val defaultOverlayView: ScanOverlayView
+
     private val cameraController = CameraSessionController(context)
     private val feedbackManager = ScanFeedbackManager(context)
 
-    private var activeOverlay: ScannerOverlay = binding.zxingOverlayView
+    private var activeOverlay: ScannerOverlay
     private var activeConfig: ScanConfig = ScanConfig()
     private var activeDecoder: BarcodeDecoder? = null
     private var ownsDecoder: Boolean = false
@@ -98,7 +102,7 @@ class BarcodeScannerView @JvmOverloads constructor(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
-                val point = binding.zxingPreviewView.meteringPointFactory.createPoint(event.x, event.y)
+                val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
                 cameraController.focusAt(point)
                 activeOverlay.onFocusIndicatorTriggered(event.x, event.y)
                 return true
@@ -116,7 +120,14 @@ class BarcodeScannerView @JvmOverloads constructor(
     )
 
     init {
-        binding.zxingPreviewView.setOnTouchListener { view, event ->
+        LayoutInflater.from(context).inflate(R.layout.zxing_view_scanner, this, true)
+        previewView = findViewById(R.id.zxingPreviewView)
+        frozenFrameView = findViewById(R.id.zxingFrozenFrameView)
+        overlayContainer = findViewById(R.id.zxingOverlayContainer)
+        defaultOverlayView = findViewById(R.id.zxingOverlayView)
+        activeOverlay = defaultOverlayView
+
+        previewView.setOnTouchListener { view, event ->
             if (!_isMultiCodeFrozen.value) {
                 scaleGestureDetector.onTouchEvent(event)
                 tapGestureDetector.onTouchEvent(event)
@@ -153,8 +164,8 @@ class BarcodeScannerView @JvmOverloads constructor(
             Log.e(TAG, "自定义覆盖层必须实现 ScannerOverlay 接口: ${overlayView.javaClass.name}")
             return
         }
-        binding.zxingOverlayContainer.removeAllViews()
-        binding.zxingOverlayContainer.addView(
+        overlayContainer.removeAllViews()
+        overlayContainer.addView(
             overlayView,
             LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
@@ -173,7 +184,7 @@ class BarcodeScannerView @JvmOverloads constructor(
 
     /** 控制覆盖层容器是否可见 */
     fun setShowDefaultOverlay(visible: Boolean) {
-        binding.zxingOverlayContainer.visibility = if (visible) {
+        overlayContainer.visibility = if (visible) {
             View.VISIBLE
         } else {
             View.GONE
@@ -230,7 +241,7 @@ class BarcodeScannerView @JvmOverloads constructor(
         lifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
             val result = cameraController.bind(
                 lifecycleOwner = lifecycleOwner,
-                surfaceProvider = binding.zxingPreviewView.surfaceProvider,
+                surfaceProvider = previewView.surfaceProvider,
                 analyzer = analyzer,
                 engineName = resolvedDecoder.name,
                 resolutionMode = config.resolutionMode,
@@ -352,10 +363,10 @@ class BarcodeScannerView @JvmOverloads constructor(
             }
             return
         }
-        val snapshot = binding.zxingPreviewView.bitmap
+        val snapshot = previewView.bitmap
         if (snapshot != null) {
-            binding.zxingFrozenFrameView.setImageBitmap(snapshot)
-            binding.zxingFrozenFrameView.visibility = View.VISIBLE
+            frozenFrameView.setImageBitmap(snapshot)
+            frozenFrameView.visibility = View.VISIBLE
         }
         _isMultiCodeFrozen.value = true
         activeOverlay.onMultiBarcodesFrozen(
@@ -373,8 +384,8 @@ class BarcodeScannerView @JvmOverloads constructor(
 
     private fun clearMultiCodeFreeze() {
         _isMultiCodeFrozen.value = false
-        binding.zxingFrozenFrameView.visibility = View.GONE
-        binding.zxingFrozenFrameView.setImageDrawable(null)
+        frozenFrameView.visibility = View.GONE
+        frozenFrameView.setImageDrawable(null)
         activeOverlay.onClearFrozenSelection()
     }
 
@@ -382,8 +393,8 @@ class BarcodeScannerView @JvmOverloads constructor(
         frameResult: BarcodeFrameResult,
         isAlreadyScanned: (BarcodeData) -> Boolean,
     ): List<TrackedBarcode> {
-        val viewWidth = binding.zxingPreviewView.width.toFloat()
-        val viewHeight = binding.zxingPreviewView.height.toFloat()
+        val viewWidth = previewView.width.toFloat()
+        val viewHeight = previewView.height.toFloat()
         if (viewWidth <= 0f || viewHeight <= 0f) {
             return emptyList()
         }

@@ -11,7 +11,6 @@ android {
     resourcePrefix = "zxing_"
 
     buildFeatures {
-        viewBinding = true
         buildConfig = true
     }
 }

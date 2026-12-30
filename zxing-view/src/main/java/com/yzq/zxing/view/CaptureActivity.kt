@@ -9,7 +9,9 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -17,6 +19,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatImageButton
+import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
@@ -31,7 +35,6 @@ import com.yzq.zxing.core.decoder.ImageBarcodeDecoder
 import com.yzq.zxing.core.model.BarcodeData
 import com.yzq.zxing.core.model.ScanConfig
 import com.yzq.zxing.core.model.ScanError
-import com.yzq.zxing.view.databinding.ZxingActivityCaptureBinding
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
@@ -48,11 +51,24 @@ import kotlinx.coroutines.launch
  */
 open class CaptureActivity : AppCompatActivity() {
 
-    protected lateinit var binding: ZxingActivityCaptureBinding
+    protected lateinit var scannerView: BarcodeScannerView
+        private set
+
+    protected lateinit var rootContainer: ViewGroup
         private set
 
     protected lateinit var config: ScanConfig
         private set
+
+    private lateinit var topBar: View
+    private lateinit var bottomContainer: View
+    private lateinit var bottomBar: View
+    private lateinit var backButton: AppCompatImageButton
+    private lateinit var flashButton: View
+    private lateinit var flashIcon: AppCompatImageView
+    private lateinit var flashLabel: TextView
+    private lateinit var lowLightPrompt: View
+    private lateinit var albumButton: View
 
     private var inactivityJob: Job? = null
     private var isCameraStarted: Boolean = false
@@ -90,11 +106,11 @@ open class CaptureActivity : AppCompatActivity() {
         ) ?: ScanConfig()
         config = onCreateScanConfig(rawConfig)
 
-        binding = ZxingActivityCaptureBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        setContentView(R.layout.zxing_activity_capture)
+        bindViews()
 
         onCreateCustomOverlay()?.let { customOverlay ->
-            binding.zxingScannerView.setCustomOverlay(customOverlay)
+            scannerView.setCustomOverlay(customOverlay)
         }
 
         applyWindowInsets()
@@ -118,7 +134,7 @@ open class CaptureActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         inactivityJob?.cancel()
-        binding.zxingScannerView.release()
+        scannerView.release()
         super.onDestroy()
     }
 
@@ -150,42 +166,56 @@ open class CaptureActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun bindViews() {
+        rootContainer = findViewById(R.id.zxingCaptureRoot)
+        scannerView = findViewById(R.id.zxingScannerView)
+        topBar = findViewById(R.id.zxingTopBar)
+        bottomContainer = findViewById(R.id.zxingBottomContainer)
+        bottomBar = findViewById(R.id.zxingBottomBar)
+        backButton = findViewById(R.id.zxingBackButton)
+        flashButton = findViewById(R.id.zxingFlashButton)
+        flashIcon = findViewById(R.id.zxingFlashIcon)
+        flashLabel = findViewById(R.id.zxingFlashLabel)
+        lowLightPrompt = findViewById(R.id.zxingLowLightPrompt)
+        albumButton = findViewById(R.id.zxingAlbumButton)
+    }
+
     private fun applyWindowInsets() {
-        val topPaddingBase = binding.zxingTopBar.paddingTop
-        val bottomPaddingBase = binding.zxingBottomContainer.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.zxingCaptureRoot) { rootView, insets ->
+        val topPaddingBase = topBar.paddingTop
+        val bottomPaddingBase = bottomContainer.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { rootView, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            binding.zxingTopBar.updatePadding(top = topPaddingBase + systemBars.top)
-            binding.zxingBottomContainer.updatePadding(bottom = bottomPaddingBase + systemBars.bottom)
+            topBar.updatePadding(top = topPaddingBase + systemBars.top)
+            bottomContainer.updatePadding(bottom = bottomPaddingBase + systemBars.bottom)
             insets
         }
     }
 
     private fun initActions() {
-        binding.zxingBackButton.setOnClickListener { clickedView ->
-            if (binding.zxingScannerView.isMultiCodeFrozen.value) {
-                binding.zxingScannerView.resumeScanning()
+        backButton.setOnClickListener { clickedView ->
+            if (scannerView.isMultiCodeFrozen.value) {
+                scannerView.resumeScanning()
             } else {
                 finishCancelled()
             }
         }
-        binding.zxingFlashButton.setOnClickListener { clickedView ->
-            binding.zxingScannerView.toggleTorch()
+        flashButton.setOnClickListener { clickedView ->
+            scannerView.toggleTorch()
             resetInactivityTimer()
         }
-        binding.zxingLowLightPrompt.setOnClickListener { clickedView ->
-            binding.zxingScannerView.setTorchEnabled(true)
+        lowLightPrompt.setOnClickListener { clickedView ->
+            scannerView.setTorchEnabled(true)
             resetInactivityTimer()
         }
-        binding.zxingAlbumButton.visibility = if (config.showAlbum) {
+        albumButton.visibility = if (config.showAlbum) {
             View.VISIBLE
         } else {
             View.GONE
         }
-        binding.zxingAlbumButton.setOnClickListener { clickedView ->
+        albumButton.setOnClickListener { clickedView ->
             openGalleryPicker()
         }
-        binding.zxingScannerView.setOnErrorListener { scanError ->
+        scannerView.setOnErrorListener { scanError ->
             showCameraErrorDialog(scanError)
         }
     }
@@ -194,8 +224,8 @@ open class CaptureActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(
-                    binding.zxingScannerView.cameraState,
-                    binding.zxingScannerView.isMultiCodeFrozen,
+                    scannerView.cameraState,
+                    scannerView.isMultiCodeFrozen,
                 ) { cameraState, isFrozen ->
                     Pair(cameraState, isFrozen)
                 }.collect { statePair ->
@@ -207,36 +237,36 @@ open class CaptureActivity : AppCompatActivity() {
 
     private fun renderCameraState(state: CameraSessionState, isFrozen: Boolean) {
         if (isFrozen) {
-            binding.zxingBottomContainer.visibility = View.GONE
+            bottomContainer.visibility = View.GONE
             return
         }
-        binding.zxingBottomContainer.visibility = View.VISIBLE
+        bottomContainer.visibility = View.VISIBLE
 
         val showFlash = config.showFlashlight && state.hasFlashUnit
-        binding.zxingFlashButton.visibility = if (showFlash) {
+        flashButton.visibility = if (showFlash) {
             View.VISIBLE
         } else {
             View.GONE
         }
-        binding.zxingBottomBar.visibility = if (showFlash || config.showAlbum) {
+        bottomBar.visibility = if (showFlash || config.showAlbum) {
             View.VISIBLE
         } else {
             View.GONE
         }
 
         if (state.isTorchEnabled) {
-            binding.zxingFlashIcon.setImageResource(R.drawable.zxing_ic_flash_on)
-            binding.zxingFlashLabel.setText(R.string.zxing_flash_on)
+            flashIcon.setImageResource(R.drawable.zxing_ic_flash_on)
+            flashLabel.setText(R.string.zxing_flash_on)
         } else {
-            binding.zxingFlashIcon.setImageResource(R.drawable.zxing_ic_flash_off)
-            binding.zxingFlashLabel.setText(R.string.zxing_flash_off)
+            flashIcon.setImageResource(R.drawable.zxing_ic_flash_off)
+            flashLabel.setText(R.string.zxing_flash_off)
         }
 
         val showLowLightPrompt = showFlash &&
             config.autoPromptFlashlightInLowLight &&
             state.isLowLight &&
             !state.isTorchEnabled
-        binding.zxingLowLightPrompt.visibility = if (showLowLightPrompt) {
+        lowLightPrompt.visibility = if (showLowLightPrompt) {
             View.VISIBLE
         } else {
             View.GONE
@@ -264,7 +294,7 @@ open class CaptureActivity : AppCompatActivity() {
         }
         isCameraStarted = true
         val singleShotConfig = config.copy(continuousScan = false)
-        binding.zxingScannerView.bindToLifecycle(
+        scannerView.bindToLifecycle(
             lifecycleOwner = this,
             config = singleShotConfig,
             onResult = { barcodeData ->
