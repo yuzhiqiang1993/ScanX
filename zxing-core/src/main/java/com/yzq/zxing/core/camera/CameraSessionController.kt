@@ -1,6 +1,7 @@
 package com.yzq.zxing.core.camera
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import android.util.Size
 import androidx.camera.core.Camera
@@ -16,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import com.yzq.zxing.core.BuildConfig
+import com.yzq.zxing.core.model.AnalysisResolutionMode
 import com.yzq.zxing.core.model.ZxingException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,8 +33,8 @@ import kotlin.coroutines.resume
 /**
  * 统一的 CameraX 会话控制器，同时为 View（PreviewView）和 Compose（CameraXViewfinder）复用
  *
- * 负责绑定 Preview + ImageAnalysis、监听硬件手电筒状态与变焦状态、支持点击对焦与双指缩放，
- * 并在释放时安全清理分析线程与 LiveData 观察者。
+ * 负责绑定 Preview + ImageAnalysis（支持 720p/1080p 档位）、监听硬件手电筒与变焦状态、
+ * 点击对焦、双指缩放、双击 1x/2x 快速变焦及自动变焦协同。
  */
 class CameraSessionController(
     context: Context,
@@ -55,21 +57,17 @@ class CameraSessionController(
     private var boundCamera: Camera? = null
     private var torchObserver: Observer<Int>? = null
     private var zoomObserver: Observer<androidx.camera.core.ZoomState>? = null
+    private var autoZoomController: AutoZoomController? = null
 
     /**
      * 绑定 CameraX 预览与帧分析用例到指定生命周期
-     *
-     * @param lifecycleOwner 宿主生命周期
-     * @param surfaceProvider 预览 Surface 提供器（View 传 `PreviewView.surfaceProvider`，Compose 传 `SurfaceRequest` 回调）
-     * @param analyzer 帧条码分析器
-     * @param engineName 当前解码引擎名称，写入 [CameraSessionState.activeEngineName]
-     * @param cameraSelector 摄像头选择器，默认后置摄像头
      */
     suspend fun bind(
         lifecycleOwner: LifecycleOwner,
         surfaceProvider: Preview.SurfaceProvider,
         analyzer: ImageAnalysis.Analyzer,
         engineName: String,
+        resolutionMode: AnalysisResolutionMode = AnalysisResolutionMode.BALANCED,
         cameraSelector: CameraSelector = CameraSelector.DEFAULT_BACK_CAMERA,
     ): Result<Unit> {
         val provider = awaitCameraProvider().getOrElse { error ->
@@ -84,10 +82,11 @@ class CameraSessionController(
                 setSurfaceProvider(surfaceProvider)
             }
 
+        val preferredSize = Size(resolutionMode.preferredWidth, resolutionMode.preferredHeight)
         val resolutionSelector = ResolutionSelector.Builder()
             .setResolutionStrategy(
                 ResolutionStrategy(
-                    PREFERRED_ANALYSIS_SIZE,
+                    preferredSize,
                     ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
                 )
             )
@@ -117,6 +116,22 @@ class CameraSessionController(
         return Result.success(Unit)
     }
 
+    /** 关联自动变焦控制器，便于用户手动缩放时自动让权以及处理引擎原生的变焦建议 */
+    fun attachAutoZoomController(controller: AutoZoomController?) {
+        autoZoomController = controller
+    }
+
+    /** 获取当前（当前倍率, 最小倍率, 最大倍率）快照 */
+    fun getZoomSnapshot(): Triple<Float, Float, Float> {
+        val zoom = boundCamera?.cameraInfo?.zoomState?.value
+        return if (zoom != null) {
+            Triple(zoom.zoomRatio, zoom.minZoomRatio, zoom.maxZoomRatio)
+        } else {
+            val current = _state.value
+            Triple(current.zoomRatio, current.minZoomRatio, current.maxZoomRatio)
+        }
+    }
+
     /** 切换手电筒开关 */
     fun toggleTorch(): Boolean {
         val target = !_state.value.isTorchEnabled
@@ -133,27 +148,62 @@ class CameraSessionController(
         return true
     }
 
-    /** 按比例倍率缩放（通常由双指缩放手势 scaleFactor 驱动） */
+    /** 按比例倍率缩放（通常由双指缩放手势 scaleFactor 驱动，自动通知自动变焦让权） */
     fun scaleZoomBy(scaleFactor: Float) {
         val camera = boundCamera ?: return
         val zoomState = camera.cameraInfo.zoomState.value ?: return
+        autoZoomController?.onManualZoomInteraction(SystemClock.elapsedRealtime())
         val targetRatio = (zoomState.zoomRatio * scaleFactor)
             .coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
         camera.cameraControl.setZoomRatio(targetRatio)
     }
 
+    /** 双击预览画面在 1x 与 2x 之间快速切换 */
+    fun toggleDoubleTapZoom(): Float {
+        val camera = boundCamera ?: return 1f
+        val zoomState = camera.cameraInfo.zoomState.value ?: return 1f
+        autoZoomController?.onManualZoomInteraction(SystemClock.elapsedRealtime())
+        val targetRatio = if (zoomState.zoomRatio > DOUBLE_TAP_RESET_THRESHOLD) {
+            zoomState.minZoomRatio.coerceAtLeast(1f)
+        } else {
+            DOUBLE_TAP_ZOOM_RATIO.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+        }
+        camera.cameraControl.setZoomRatio(targetRatio)
+        return targetRatio
+    }
+
+    /** 响应引擎原生变焦建议（例如 ML Kit 17.3 ZoomSuggestionOptions） */
+    fun applyEngineZoomSuggestion(suggestedRatio: Float) {
+        val controller = autoZoomController ?: return
+        val (current, minZoom, maxZoom) = getZoomSnapshot()
+        val approved = controller.evaluateEngineSuggestion(
+            suggestedRatio = suggestedRatio,
+            currentRatio = current,
+            minZoomRatio = minZoom,
+            maxZoomRatio = maxZoom,
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+        )
+        if (approved != null) {
+            setZoomRatioInternal(approved)
+        }
+    }
+
+    /** 直接执行自动变焦控制器批准的目标倍率（不触发手动让权） */
+    fun applyAutoZoomRatio(targetRatio: Float) {
+        setZoomRatioInternal(targetRatio)
+    }
+
     /** 设置线性变焦进度，范围 [0f, 1f] */
     fun setLinearZoom(linearZoom: Float) {
         val camera = boundCamera ?: return
+        autoZoomController?.onManualZoomInteraction(SystemClock.elapsedRealtime())
         camera.cameraControl.setLinearZoom(linearZoom.coerceIn(0f, 1f))
     }
 
     /** 设置具体变焦倍率 */
     fun setZoomRatio(zoomRatio: Float) {
-        val camera = boundCamera ?: return
-        val zoomState = camera.cameraInfo.zoomState.value ?: return
-        val clamped = zoomRatio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
-        camera.cameraControl.setZoomRatio(clamped)
+        autoZoomController?.onManualZoomInteraction(SystemClock.elapsedRealtime())
+        setZoomRatioInternal(zoomRatio)
     }
 
     /** 触发单点自动对焦与测光，3 秒后自动恢复连续对焦 */
@@ -182,6 +232,7 @@ class CameraSessionController(
     /** 解绑所有相机用例但保留控制器复用能力 */
     fun unbind() {
         detachObservers()
+        autoZoomController = null
         runCatching {
             cameraProvider?.unbindAll()
         }.onFailure { error ->
@@ -200,6 +251,13 @@ class CameraSessionController(
     override fun close() {
         unbind()
         analysisExecutor.shutdown()
+    }
+
+    private fun setZoomRatioInternal(zoomRatio: Float) {
+        val camera = boundCamera ?: return
+        val zoomState = camera.cameraInfo.zoomState.value ?: return
+        val clamped = zoomRatio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+        camera.cameraControl.setZoomRatio(clamped)
     }
 
     private fun attachObservers(
@@ -292,6 +350,7 @@ class CameraSessionController(
 
         private const val ANALYSIS_THREAD_NAME = "zxing-frame-analyzer"
         private const val AUTO_CANCEL_FOCUS_SECONDS = 3L
-        private val PREFERRED_ANALYSIS_SIZE = Size(1280, 720)
+        private const val DOUBLE_TAP_ZOOM_RATIO = 2.0f
+        private const val DOUBLE_TAP_RESET_THRESHOLD = 1.45f
     }
 }

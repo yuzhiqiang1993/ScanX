@@ -11,6 +11,7 @@ import com.yzq.zxing.core.BuildConfig
 import com.yzq.zxing.core.model.BarcodeData
 import com.yzq.zxing.core.model.BarcodeDecodeRequest
 import com.yzq.zxing.core.model.BarcodeFormat
+import com.yzq.zxing.core.model.BarcodeFrameResult
 import com.yzq.zxing.core.model.ScanSource
 import com.yzq.zxing.core.model.ZxingException
 import kotlinx.coroutines.Dispatchers
@@ -65,24 +66,25 @@ object ImageBarcodeDecoder {
     }
 
     /**
-     * 直接解码内存中的 [Bitmap]
+     * 解码指定 [uri] 指向的图片中的全部条码或二维码（支持单图多码返回与位置坐标）
      */
-    suspend fun decodeBitmap(
-        bitmap: Bitmap,
+    suspend fun decodeAll(
+        context: Context,
+        uri: Uri,
         formats: Set<BarcodeFormat> = BarcodeFormat.ALL,
         tryInverted: Boolean = true,
         decoder: BarcodeDecoder? = null,
-    ): Result<BarcodeData> = withContext(Dispatchers.Default) {
+    ): Result<BarcodeFrameResult> = withContext(Dispatchers.IO) {
         val ownDecoder = decoder == null
         val activeDecoder = decoder ?: BarcodeDecoderRegistry.createDefault()
         val request = BarcodeDecodeRequest(
             formats = formats,
             tryInverted = tryInverted,
             roi = null,
+            maxBarcodes = BarcodeDecodeRequest.DEFAULT_MAX_BARCODES,
         )
         try {
-            activeDecoder.decodeBitmap(bitmap, request)
-                .map { data -> data.copy(source = ScanSource.GALLERY) }
+            decodeAllWithFallbackDimensions(context.applicationContext, uri, activeDecoder, request)
         } finally {
             if (ownDecoder) {
                 runCatching { activeDecoder.close() }
@@ -91,6 +93,90 @@ object ImageBarcodeDecoder {
                     }
             }
         }
+    }
+
+    /**
+     * 直接解码内存中的 [Bitmap] 并返回首个条码
+     */
+    suspend fun decodeBitmap(
+        bitmap: Bitmap,
+        formats: Set<BarcodeFormat> = BarcodeFormat.ALL,
+        tryInverted: Boolean = true,
+        decoder: BarcodeDecoder? = null,
+    ): Result<BarcodeData> = decodeBitmapAll(bitmap, formats, tryInverted, decoder).map { frame ->
+        frame.barcodes.first()
+    }
+
+    /**
+     * 直接解码内存中的 [Bitmap] 中的全部条码
+     */
+    suspend fun decodeBitmapAll(
+        bitmap: Bitmap,
+        formats: Set<BarcodeFormat> = BarcodeFormat.ALL,
+        tryInverted: Boolean = true,
+        decoder: BarcodeDecoder? = null,
+    ): Result<BarcodeFrameResult> = withContext(Dispatchers.Default) {
+        val ownDecoder = decoder == null
+        val activeDecoder = decoder ?: BarcodeDecoderRegistry.createDefault()
+        val request = BarcodeDecodeRequest(
+            formats = formats,
+            tryInverted = tryInverted,
+            roi = null,
+            maxBarcodes = BarcodeDecodeRequest.DEFAULT_MAX_BARCODES,
+        )
+        try {
+            activeDecoder.decodeBitmapAll(bitmap, request)
+                .map { frame ->
+                    frame.copy(
+                        barcodes = frame.barcodes.map { item -> item.copy(source = ScanSource.GALLERY) }
+                    )
+                }
+        } finally {
+            if (ownDecoder) {
+                runCatching { activeDecoder.close() }
+                    .onFailure { error ->
+                        Log.e(TAG, "关闭临时解码器失败", error)
+                    }
+            }
+        }
+    }
+
+    private suspend fun decodeAllWithFallbackDimensions(
+        context: Context,
+        uri: Uri,
+        decoder: BarcodeDecoder,
+        request: BarcodeDecodeRequest,
+    ): Result<BarcodeFrameResult> {
+        val exifDegrees = readExifRotationDegrees(context, uri)
+        var lastError: Throwable = ZxingException.NotFound()
+
+        for (maxDimension in DECODE_MAX_DIMENSIONS) {
+            val bitmapResult = loadSampledBitmap(context, uri, maxDimension, exifDegrees)
+            val bitmap = bitmapResult.getOrElse { error ->
+                return Result.failure(error)
+            }
+            val decoded = try {
+                withContext(Dispatchers.Default) {
+                    decoder.decodeBitmapAll(bitmap, request)
+                }
+            } finally {
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
+            }
+            if (decoded.isSuccess) {
+                return decoded.map { frame ->
+                    frame.copy(
+                        barcodes = frame.barcodes.map { item -> item.copy(source = ScanSource.GALLERY) }
+                    )
+                }
+            }
+            lastError = decoded.exceptionOrNull() ?: ZxingException.NotFound()
+            if (LOG_ENABLE) {
+                Log.d(TAG, "尺寸上限 $maxDimension 未识别出条码，尝试下一档分辨率")
+            }
+        }
+        return Result.failure(lastError)
     }
 
     private suspend fun decodeWithFallbackDimensions(

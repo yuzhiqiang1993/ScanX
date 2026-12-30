@@ -5,19 +5,20 @@ import android.util.Log
 import androidx.camera.core.ImageProxy
 import com.yzq.zxing.core.decoder.BarcodeDecoder
 import com.yzq.zxing.core.decoder.FrameGeometry
+import com.yzq.zxing.core.decoder.PreviewCoordinateMapper
 import com.yzq.zxing.core.model.BarcodeData
 import com.yzq.zxing.core.model.BarcodeDecodeRequest
 import com.yzq.zxing.core.model.BarcodeFormat
+import com.yzq.zxing.core.model.BarcodeFrameResult
 import com.yzq.zxing.core.model.BarcodePoint
 import com.yzq.zxing.core.model.ScanSource
 import com.yzq.zxing.core.model.ZxingException
 import zxingcpp.BarcodeReader
 
 /**
- * 基于官方 `io.github.zxing-cpp:android`（C++20 原生引擎）的高性能条码解码器
+ * 基于官方 `io.github.zxing-cpp:android`（C++20 原生引擎）的高性能多码解码器
  *
- * 相比传统 Java ZXing，具备更高的抗模糊、抗倾斜、反色识别率和更低单帧延迟，
- * 且零拷贝直接消费 CameraX YUV 缓冲区与 16KB 内存页对齐。
+ * 支持单帧多码识别、0°/90°/180°/270° 全方向一维码与二维码、反色码、ROI 偏移回补与 16KB 内存页对齐。
  */
 class ZxingCppDecoder : BarcodeDecoder {
 
@@ -29,21 +30,46 @@ class ZxingCppDecoder : BarcodeDecoder {
     override suspend fun decode(
         imageProxy: ImageProxy,
         request: BarcodeDecodeRequest,
-    ): Result<BarcodeData> = synchronized(decodeLock) {
+    ): Result<BarcodeData> = decodeAll(imageProxy, request).map { frame ->
+        frame.barcodes.first()
+    }
+
+    override suspend fun decodeAll(
+        imageProxy: ImageProxy,
+        request: BarcodeDecodeRequest,
+    ): Result<BarcodeFrameResult> = synchronized(decodeLock) {
         configureOptions(request)
+        val rotation = FrameGeometry.normalizeRotation(imageProxy.imageInfo.rotationDegrees)
+        val uprightWidth = if (rotation == 90 || rotation == 270) {
+            imageProxy.height
+        } else {
+            imageProxy.width
+        }
+        val uprightHeight = if (rotation == 90 || rotation == 270) {
+            imageProxy.width
+        } else {
+            imageProxy.height
+        }
+
         val originalCrop = imageProxy.cropRect
         val roi = request.roi
+        var uprightOffsetX = 0f
+        var uprightOffsetY = 0f
         if (roi != null && roi.isValid()) {
             val sensorCrop = FrameGeometry.mapDisplayRoiToSensorRect(
                 sensorWidth = imageProxy.width,
                 sensorHeight = imageProxy.height,
-                rotationDegrees = imageProxy.imageInfo.rotationDegrees,
+                rotationDegrees = rotation,
                 displayRoi = roi,
             )
             if (sensorCrop.width() > 0 && sensorCrop.height() > 0) {
                 imageProxy.setCropRect(sensorCrop)
+                val uprightCrop = FrameGeometry.computeClampedCropRect(uprightWidth, uprightHeight, roi)
+                uprightOffsetX = uprightCrop.left.toFloat()
+                uprightOffsetY = uprightCrop.top.toFloat()
             }
         }
+
         val rawList = try {
             runCatching { reader.read(imageProxy) }
                 .onFailure { error ->
@@ -55,15 +81,34 @@ class ZxingCppDecoder : BarcodeDecoder {
         } finally {
             imageProxy.setCropRect(originalCrop)
         }
-        rawList.firstOrNull()?.toBarcodeData(ScanSource.CAMERA)?.let { data ->
-            Result.success(data)
-        } ?: Result.failure(ZxingException.NotFound())
+
+        val barcodes = rawList.mapNotNull { item ->
+            item.toBarcodeData(
+                source = ScanSource.CAMERA,
+                offsetX = uprightOffsetX,
+                offsetY = uprightOffsetY,
+                uprightWidth = uprightWidth,
+                uprightHeight = uprightHeight,
+            )
+        }
+        if (barcodes.isEmpty()) {
+            Result.failure(ZxingException.NotFound())
+        } else {
+            Result.success(BarcodeFrameResult(barcodes, uprightWidth, uprightHeight))
+        }
     }
 
     override suspend fun decodeBitmap(
         bitmap: Bitmap,
         request: BarcodeDecodeRequest,
-    ): Result<BarcodeData> = synchronized(decodeLock) {
+    ): Result<BarcodeData> = decodeBitmapAll(bitmap, request).map { frame ->
+        frame.barcodes.first()
+    }
+
+    override suspend fun decodeBitmapAll(
+        bitmap: Bitmap,
+        request: BarcodeDecodeRequest,
+    ): Result<BarcodeFrameResult> = synchronized(decodeLock) {
         if (bitmap.width <= 0 || bitmap.height <= 0) {
             return Result.failure(ZxingException.InvalidArgument("位图尺寸无效"))
         }
@@ -75,9 +120,20 @@ class ZxingCppDecoder : BarcodeDecoder {
             .getOrElse { error ->
                 return Result.failure(ZxingException.ImageReadFailed("ZXing-C++ 图片解码异常", error))
             }
-        rawList.firstOrNull()?.toBarcodeData(ScanSource.GALLERY)?.let { data ->
-            Result.success(data)
-        } ?: Result.failure(ZxingException.NotFound())
+        val barcodes = rawList.mapNotNull { item ->
+            item.toBarcodeData(
+                source = ScanSource.GALLERY,
+                offsetX = 0f,
+                offsetY = 0f,
+                uprightWidth = bitmap.width,
+                uprightHeight = bitmap.height,
+            )
+        }
+        if (barcodes.isEmpty()) {
+            Result.failure(ZxingException.NotFound())
+        } else {
+            Result.success(BarcodeFrameResult(barcodes, bitmap.width, bitmap.height))
+        }
     }
 
     private fun configureOptions(request: BarcodeDecodeRequest) {
@@ -88,20 +144,31 @@ class ZxingCppDecoder : BarcodeDecoder {
             tryRotate = true,
             tryInvert = request.tryInverted,
             tryDownscale = true,
-            maxNumberOfSymbols = 1,
+            maxNumberOfSymbols = request.maxBarcodes.coerceAtLeast(1),
         )
     }
 
-    private fun BarcodeReader.Result.toBarcodeData(source: ScanSource): BarcodeData? {
+    private fun BarcodeReader.Result.toBarcodeData(
+        source: ScanSource,
+        offsetX: Float,
+        offsetY: Float,
+        uprightWidth: Int,
+        uprightHeight: Int,
+    ): BarcodeData? {
         val decodedText = text
         if (decodedText.isNullOrEmpty()) {
             return null
         }
         val points = listOf(
-            BarcodePoint(position.topLeft.x.toFloat(), position.topLeft.y.toFloat()),
-            BarcodePoint(position.topRight.x.toFloat(), position.topRight.y.toFloat()),
-            BarcodePoint(position.bottomRight.x.toFloat(), position.bottomRight.y.toFloat()),
-            BarcodePoint(position.bottomLeft.x.toFloat(), position.bottomLeft.y.toFloat()),
+            BarcodePoint(position.topLeft.x.toFloat() + offsetX, position.topLeft.y.toFloat() + offsetY),
+            BarcodePoint(position.topRight.x.toFloat() + offsetX, position.topRight.y.toFloat() + offsetY),
+            BarcodePoint(position.bottomRight.x.toFloat() + offsetX, position.bottomRight.y.toFloat() + offsetY),
+            BarcodePoint(position.bottomLeft.x.toFloat() + offsetX, position.bottomLeft.y.toFloat() + offsetY),
+        )
+        val geometry = PreviewCoordinateMapper.buildNormalizedGeometry(
+            pixelPoints = points,
+            uprightWidth = uprightWidth,
+            uprightHeight = uprightHeight,
         )
         return BarcodeData(
             content = decodedText,
@@ -109,6 +176,8 @@ class ZxingCppDecoder : BarcodeDecoder {
             rawBytes = bytes,
             source = source,
             cornerPoints = points,
+            boundingBox = geometry.first,
+            normalizedCornerPoints = geometry.second,
         )
     }
 
